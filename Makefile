@@ -1,4 +1,4 @@
-.PHONY: migrateup migratedown migration test run sqlc
+.PHONY: migrateup migratedown migration test run sqlc lint
 MIGRATIONS_PATH= ./database/migrations/
 DB_URL = postgresql://admin:root@localhost:5432/vendora?sslmode=disable
 migration:
@@ -13,3 +13,5 @@ run:
 	go run ./...
 sqlc:
 	sqlc generate
+lint:
+	golangci-lint run
