@@ -1,0 +1,17 @@
+version: "2"
+sql:
+    - engine: "postgresql"
+      queries: "database/queries"
+      schema: "database/migrations"
+      gen:
+          go:
+              package: "postgresdb"
+              out: "internal/adapters/outbound/postgres/postgresdb"
+              sql_package: "pgx/v5"
+              overrides:
+                  - db_type: "uuid"
+                    go_type: "uuid.UUID"
+                  - db_type: "timestamptz"
+                    nullable: true
+                    go_type: "*time.Time"
+              emit_interface: true
