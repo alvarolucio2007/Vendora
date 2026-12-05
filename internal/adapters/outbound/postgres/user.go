@@ -27,6 +27,21 @@ func NewUserRepo(pool *pgxpool.Pool) *UserRepo {
 }
 
 // Create implements [ports.UserRepository].
+//
+// Create inserts a user into the DB.
+// The only parameters [domain.User] needs are:
+//   - [domain.User.Name]
+//   - [domain.User.CPF]
+//   - [domain.User.Email]
+//   - [domain.User.PasswordHash]
+//
+// and the same user is seeded with the corresponding [domain.User.ID] and [domain.User.CreatedAt].
+//
+// Can return specific [domain.ErrEmailAlreadyExists].
+//
+// Can return specific [domain.ErrCPFAlreadyExists].
+//
+// Can return other DB errors.
 func (u *UserRepo) Create(ctx context.Context, user domain.User) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
@@ -45,6 +60,10 @@ func (u *UserRepo) Create(ctx context.Context, user domain.User) error {
 }
 
 // Delete implements [ports.UserRepository].
+//
+// Delete removes the user identified by userID from the DB.
+//
+// Returns DB errors if the query fails.
 func (u *UserRepo) Delete(ctx context.Context, userID uuid.UUID) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
@@ -55,6 +74,10 @@ func (u *UserRepo) Delete(ctx context.Context, userID uuid.UUID) error {
 }
 
 // GetByEmail implements [ports.UserRepository].
+//
+// GetByEmail fetches a user by email from the DB and maps it to [domain.User].
+//
+// Returns an error if the user is not found or if the query fails.
 func (u *UserRepo) GetByEmail(ctx context.Context, email string) (domain.User, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
@@ -74,6 +97,10 @@ func (u *UserRepo) GetByEmail(ctx context.Context, email string) (domain.User, e
 }
 
 // GetByID implements [ports.UserRepository].
+//
+// GetByID fetches a user by userID from the DB and maps it to [domain.User].
+//
+// Returns an error if the user is not found or if the query fails.
 func (u *UserRepo) GetByID(ctx context.Context, userID uuid.UUID) (domain.User, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
@@ -93,6 +120,10 @@ func (u *UserRepo) GetByID(ctx context.Context, userID uuid.UUID) (domain.User, 
 }
 
 // Update implements [ports.UserRepository].
+//
+// Update updates an existing user record in the DB using the fields of [domain.User].
+//
+// Returns DB errors if the query fails.
 func (u *UserRepo) Update(ctx context.Context, user domain.User) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
