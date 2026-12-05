@@ -7,10 +7,10 @@ package postgresdb
 
 import (
 	"context"
-	"database/sql"
-	"time"
 
-	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+	"time"
+	"uuid"
 )
 
 const createUser = `-- name: CreateUser :exec
@@ -22,16 +22,16 @@ INSERT INTO users (
 `
 
 type CreateUserParams struct {
-	ID           uuid.UUID      `json:"id"`
-	Name         string         `json:"name"`
-	Cpf          sql.NullString `json:"cpf"`
-	Email        string         `json:"email"`
-	PasswordHash []byte         `json:"password_hash"`
-	CreatedAt    time.Time      `json:"created_at"`
+	ID           uuid.UUID
+	Name         string
+	Cpf          pgtype.Text
+	Email        string
+	PasswordHash []byte
+	CreatedAt    pgtype.Timestamptz
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) error {
-	_, err := q.db.ExecContext(ctx, createUser,
+	_, err := q.db.Exec(ctx, createUser,
 		arg.ID,
 		arg.Name,
 		arg.Cpf,
@@ -48,7 +48,7 @@ WHERE id = $1
 `
 
 func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.ExecContext(ctx, deleteUser, id)
+	_, err := q.db.Exec(ctx, deleteUser, id)
 	return err
 }
 
@@ -58,7 +58,7 @@ WHERE LOWER(email) = LOWER($1) LIMIT 1
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, lower string) (User, error) {
-	row := q.db.QueryRowContext(ctx, getUserByEmail, lower)
+	row := q.db.QueryRow(ctx, getUserByEmail, lower)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -78,7 +78,7 @@ WHERE id = $1 LIMIT 1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
-	row := q.db.QueryRowContext(ctx, getUserByID, id)
+	row := q.db.QueryRow(ctx, getUserByID, id)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -104,16 +104,16 @@ WHERE id = $6
 `
 
 type UpdateUserParams struct {
-	Name         string         `json:"name"`
-	Cpf          sql.NullString `json:"cpf"`
-	Email        string         `json:"email"`
-	PasswordHash []byte         `json:"password_hash"`
-	UpdatedAt    sql.NullTime   `json:"updated_at"`
-	ID           uuid.UUID      `json:"id"`
+	Name         string
+	Cpf          pgtype.Text
+	Email        string
+	PasswordHash []byte
+	UpdatedAt    **time.Time
+	ID           uuid.UUID
 }
 
 func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) error {
-	_, err := q.db.ExecContext(ctx, updateUser,
+	_, err := q.db.Exec(ctx, updateUser,
 		arg.Name,
 		arg.Cpf,
 		arg.Email,

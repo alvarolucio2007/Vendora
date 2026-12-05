@@ -5,38 +5,37 @@
 package postgresdb
 
 import (
-	"database/sql"
+	"github.com/jackc/pgx/v5/pgtype"
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 )
 
 type Order struct {
-	ID         uuid.UUID    `json:"id"`
-	UserID     uuid.UUID    `json:"user_id"`
-	Status     string       `json:"status"`
-	TotalCents int64        `json:"total_cents"`
-	CreatedAt  time.Time    `json:"created_at"`
-	UpdatedAt  sql.NullTime `json:"updated_at"`
+	ID         uuid.UUID
+	UserID     uuid.UUID
+	Status     string
+	TotalCents int64
+	CreatedAt  pgtype.Timestamptz
+	UpdatedAt  **time.Time
 }
 
 type OrderItem struct {
-	ID             uuid.UUID      `json:"id"`
-	OrderID        uuid.UUID      `json:"order_id"`
-	ProductID      uuid.UUID      `json:"product_id"`
-	ProductName    string         `json:"product_name"`
-	Sku            sql.NullString `json:"sku"`
-	Quantity       int32          `json:"quantity"`
-	UnitPriceCents int64          `json:"unit_price_cents"`
-	CreatedAt      time.Time      `json:"created_at"`
+	ID             uuid.UUID
+	OrderID        uuid.UUID
+	ProductID      uuid.UUID
+	ProductName    string
+	Sku            pgtype.Text
+	Quantity       int32
+	UnitPriceCents int64
+	CreatedAt      pgtype.Timestamptz
 }
 
 type User struct {
-	ID           uuid.UUID      `json:"id"`
-	Name         string         `json:"name"`
-	Cpf          sql.NullString `json:"cpf"`
-	Email        string         `json:"email"`
-	PasswordHash []byte         `json:"password_hash"`
-	CreatedAt    time.Time      `json:"created_at"`
-	UpdatedAt    sql.NullTime   `json:"updated_at"`
+	ID           uuid.UUID
+	Name         string
+	Cpf          pgtype.Text
+	Email        string
+	PasswordHash []byte
+	CreatedAt    pgtype.Timestamptz
+	UpdatedAt    **time.Time
 }
