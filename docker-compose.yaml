@@ -1,0 +1,129 @@
+services:
+    pg-db:
+        image: postgres:19-alpine3.24
+        container_name: vendora-pg-db
+        restart: unless-stopped
+        environment:
+            POSTGRES_DB: vendora
+            POSTGRES_USER: admin
+            POSTGRES_PASSWORD: root
+        volumes:
+            - db-data:/var/lib/postgresql
+        ports:
+            - "5432:5432"
+        networks:
+            - vendora-network
+        healthcheck:
+            test: ["CMD-SHELL", "pg_isready -U admin -d vendora"]
+            interval: 15s
+            timeout: 5s
+            retries: 3
+            start_period: 30s
+
+    migrate:
+        image: migrate/migrate:4
+        restart: "no"
+        env_file:
+            - .env
+        volumes:
+            - ./database/migrations:/migrations:z
+        entrypoint: ["/bin/sh", "-c"]
+        command:
+            - |
+                /migrate -path=/migrations -database "$$DATABASE_URL" up
+        depends_on:
+            pg-db:
+                condition: service_healthy
+        networks:
+            - vendora-network
+
+    cache:
+        image: valkey/valkey:9-alpine3.24
+        container_name: vendora-cache
+        restart: unless-stopped
+        ports:
+            - "6379:6379"
+        networks:
+            - vendora-network
+        healthcheck:
+            test: ["CMD", "valkey-cli", "ping"]
+            interval: 15s
+            timeout: 5s
+            retries: 3
+            start_period: 15s
+
+    mongo:
+        image: mongo:9.0.8-resolute
+        container_name: vendora-mg-db
+        restart: unless-stopped
+        ports:
+            - "27017:27017"
+        environment:
+            MONGO_INITDB_ROOT_USERNAME: admin
+            MONGO_INITDB_ROOT_PASSWORD: pass
+            MONGO_INITDB_DATABASE: vendora
+        volumes:
+            - mongo-data:/data/db:z
+        networks:
+            - vendora-network
+        healthcheck:
+            test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+            interval: 15s
+            timeout: 5s
+            retries: 3
+            start_period: 30s
+
+    otel-lgtm:
+        image: grafana/otel-lgtm:0.42.0
+        container_name: vendora-otel-lgtm
+        restart: unless-stopped
+        environment:
+            - ENABLE_LOGS_LOKI=true
+        ports:
+            - "4317:4317"
+            - "4318:4318"
+        labels:
+            - "traefik.enable=true"
+            - "traefik.http.routers.telemetry.rule=Host(`telemetry.localhost`)"
+            - "traefik.http.services.telemetry.loadbalancer.server.port=3000"
+        networks:
+            - vendora-network
+        deploy:
+            resources:
+                limits:
+                    memory: 2g
+                    cpus: "2.0"
+                reservations:
+                    memory: 256m
+
+    traefik:
+        image: traefik:v3.3
+        container_name: vendora-traefik
+        restart: unless-stopped
+        command:
+            - "--api.insecure=true"
+            - "--providers.docker=true"
+            - "--providers.docker.exposedbydefault=false"
+            - "--entrypoints.web.address=:80"
+            - "--ping=true"
+        ports:
+            - "80:80"
+            - "8080:8080"
+        volumes:
+            - "/var/run/docker.sock:/var/run/docker.sock:ro"
+        networks:
+            - vendora-network
+        healthcheck:
+            test: ["CMD", "traefik", "healthcheck", "--ping"]
+            interval: 15s
+            timeout: 5s
+            retries: 3
+            start_period: 10s
+
+volumes:
+    db-data:
+    mongo-data:
+
+networks:
+    vendora-network:
+        driver: bridge
