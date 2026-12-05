@@ -9,14 +9,27 @@ import (
 	"uuid"
 )
 
-var ErrInvalidCPF = errors.New("invalid cpf")
-var ErrInvalidEmail = errors.New("invalid email")
+var (
+	// ErrInvalidCPF indicates that a CPF string does not have 11 digits or fails check-digit validation.
+	ErrInvalidCPF = errors.New("invalid cpf")
+	// ErrCPFAlreadyExists indicates that a user with the given CPF already exists.
+	ErrCPFAlreadyExists = errors.New("cpf already exists")
+	// ErrInvalidEmail indicates that an email address is malformed or cannot be normalized.
+	ErrInvalidEmail = errors.New("invalid email")
+	// ErrEmailAlreadyExists indicates that a user with the given email already exists.
+	ErrEmailAlreadyExists = errors.New("email already exists")
 
-var reNonDigits = regexp.MustCompile(`\D`)
+	reNonDigits = regexp.MustCompile(`\D`)
+)
 
-type CPF string
-type Email string
+type (
+	// CPF represents a validated Brazilian taxpayer identification number stored as 11 digits.
+	CPF string
+	// Email represents a trimmed, lowercased email address.
+	Email string
+)
 
+// User represents a domain user entity.
 type User struct {
 	ID           uuid.UUID
 	Name         string
@@ -27,6 +40,9 @@ type User struct {
 	UpdatedAt    *time.Time
 }
 
+// ParseCPF strips non-digit characters from raw and validates the resulting 11-digit [CPF].
+//
+// Returns [ErrInvalidCPF] if the input is not a valid CPF.
 func ParseCPF(raw string) (CPF, error) {
 	digits := reNonDigits.ReplaceAllString(raw, "")
 	cpf := CPF(digits)
@@ -36,10 +52,12 @@ func ParseCPF(raw string) (CPF, error) {
 	return cpf, nil
 }
 
+// String returns the underlying digit string of [CPF].
 func (c CPF) String() string {
 	return string(c)
 }
 
+// allSame reports whether s is non-empty and consists of a single repeated byte.
 func allSame(s string) bool {
 	if len(s) == 0 {
 		return false
@@ -52,6 +70,7 @@ func allSame(s string) bool {
 	return true
 }
 
+// isValid validates the length, repeated-digit guard, and check digits of [CPF].
 func (c CPF) isValid() bool {
 	s := c.String()
 	if len(s) != 11 || allSame(s) {
@@ -69,9 +88,15 @@ func (c CPF) isValid() bool {
 	}
 	return true
 }
+
+// String returns the underlying normalized address of [Email].
 func (e Email) String() string {
 	return string(e)
 }
+
+// ParseEmail trims whitespace, lowercases email, and validates its structure and domain part.
+//
+// Returns [ErrInvalidEmail] if the address is invalid.
 func ParseEmail(email string) (Email, error) {
 	normalized := strings.ToLower(strings.TrimSpace(email))
 	addr, err := mail.ParseAddress(normalized)
