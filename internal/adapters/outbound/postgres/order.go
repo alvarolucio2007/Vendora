@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"log"
 	"time"
 	"uuid"
 
@@ -29,43 +30,47 @@ func NewOrderRepo(pool *pgxpool.Pool)*OrderRepo{
 // CreateOrder implements [ports.OrderRepository].
 func (o *OrderRepo) CreateOrder(ctx context.Context, order domain.Order) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
-		defer cancel()
+	defer cancel()
 
-		tx, err := o.pool.Begin(ctx)
-		if err != nil {
+	tx, err := o.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func(){
+		if err:=tx.Rollback(ctx);err!=nil{
+			log.Printf("error while rolling back: %v",err)
+		}
+	}()
+
+	qtx := o.queries.WithTx(tx)
+
+	params := postgresdb.CreateOrderParams{
+		ID:         order.ID,
+		UserID:     order.UserID,
+		Status:     order.Status.String(),
+		TotalCents: order.TotalCents,
+		CreatedAt:  pgtype.Timestamptz{Time: order.CreatedAt, Valid: true},
+	}
+	if err := qtx.CreateOrder(ctx, params); err != nil {
+		return err
+	}
+
+	for _, item := range order.Items {
+		itemParams := postgresdb.CreateOrderItemParams{
+			ID:             item.ID,
+			OrderID:        order.ID,
+			ProductID:      item.ProductID,
+			ProductName:    item.ProductName,
+			Sku:            pgtype.Text{String: item.SKU, Valid: item.SKU != ""},
+			Quantity:       int32(item.Quantity),
+			UnitPriceCents: item.UnitPriceCents,
+			CreatedAt:      pgtype.Timestamptz{Time: time.Now(), Valid: true},
+		}
+		if err := qtx.CreateOrderItem(ctx, itemParams); err != nil {
 			return err
 		}
-		defer tx.Rollback(ctx)
-
-		qtx := o.queries.WithTx(tx)
-
-		params := postgresdb.CreateOrderParams{
-			ID:         order.ID,
-			UserID:     order.UserID,
-			Status:     order.Status.String(),
-			TotalCents: order.TotalCents,
-			CreatedAt:  pgtype.Timestamptz{Time: order.CreatedAt, Valid: true},
-		}
-		if err := qtx.CreateOrder(ctx, params); err != nil {
-			return err
-		}
-
-		for _, item := range order.Items {
-			itemParams := postgresdb.CreateOrderItemParams{
-				ID:             item.ID,
-				OrderID:        order.ID,
-				ProductID:      item.ProductID,
-				ProductName:    item.ProductName,
-				Sku:            pgtype.Text{String: item.SKU, Valid: item.SKU != ""},
-				Quantity:       int32(item.Quantity),
-				UnitPriceCents: item.UnitPriceCents,
-				CreatedAt:      pgtype.Timestamptz{Time: time.Now(), Valid: true},
-			}
-			if err := qtx.CreateOrderItem(ctx, itemParams); err != nil {
-				return err
-			}
-		}
-		return tx.Commit(ctx)
+	}
+	return tx.Commit(ctx)
 }
 
 // DeleteOrder implements [ports.OrderRepository].
