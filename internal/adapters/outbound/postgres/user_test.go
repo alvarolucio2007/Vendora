@@ -11,6 +11,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 )
+func createUserTest(t *testing.T, pool *pgxpool.Pool, user domain.User) {
+	t.Helper()
+	r := postgres.NewUserRepo(pool)
+	err := r.Create(t.Context(), user)
+	require.NoError(t, err)
+}
 func cleanupUsers(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	t.Cleanup(func() {
@@ -139,6 +145,66 @@ func TestUserRepo_Create(t *testing.T) {
 			}
 			if tt.wantErr {
 				t.Fatal("Create() succeeded unexpectedly")
+			}
+		})
+	}
+}
+func TestUserRepo_Delete(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	existingID := uuid.New()
+	existingUser := domain.User{
+		ID:           existingID,
+		Name:         "User To Delete",
+		CPF:          domain.CPF("87067123801"),
+		Email:        domain.Email("delete-me@example.com"),
+		PasswordHash: []byte("$2a$10$examplehashvalue12345678901234567890123456"),
+		CreatedAt:    now,
+	}
+
+	cleanupUsers(t, testDB)
+	createUserTest(t, testDB, existingUser)
+
+	tests := []struct {
+		name string // description of this test case
+		// Named input parameters for receiver constructor.
+		pool *pgxpool.Pool
+		// Named input parameters for target function.
+		userID  uuid.UUID
+		wantErr bool
+	}{
+		{
+			name:    "should delete existing user",
+			pool:    testDB,
+			userID:  existingID,
+			wantErr: false,
+		},
+		{
+			name:    "should succeed when deleting non-existent user ID",
+			pool:    testDB,
+			userID:  uuid.New(),
+			wantErr: false,
+		},
+		{
+			name:    "should succeed when deleting already deleted user",
+			pool:    testDB,
+			userID:  existingID,
+			wantErr: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			u := postgres.NewUserRepo(tt.pool)
+			gotErr := u.Delete(t.Context(), tt.userID)
+			if gotErr != nil {
+				if !tt.wantErr {
+					t.Errorf("Delete() failed: %v", gotErr)
+				}
+				return
+			}
+			if tt.wantErr {
+				t.Fatal("Delete() succeeded unexpectedly")
 			}
 		})
 	}
