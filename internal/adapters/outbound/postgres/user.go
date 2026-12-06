@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"strings"
 	"uuid"
 
 	"github.com/alvarolucio2007/vendora/internal/adapters/outbound/postgres/postgresdb"
@@ -45,6 +46,9 @@ func NewUserRepo(pool *pgxpool.Pool) *UserRepo {
 func (u *UserRepo) Create(ctx context.Context, user domain.User) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	if strings.TrimSpace(user.Name)==""{
+		return domain.ErrInvalidName
+	}
 	params := postgresdb.CreateUserParams{
 		ID:           user.ID,
 		Name:         user.Name,
@@ -127,6 +131,9 @@ func (u *UserRepo) GetByID(ctx context.Context, userID uuid.UUID) (domain.User, 
 func (u *UserRepo) Update(ctx context.Context, user domain.User) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	if strings.TrimSpace(user.Name)==""{
+		return domain.ErrInvalidName
+	}
 	if err := u.queries.UpdateUser(ctx, postgresdb.UpdateUserParams{
 		ID:           user.ID,
 		Name:         user.Name,
