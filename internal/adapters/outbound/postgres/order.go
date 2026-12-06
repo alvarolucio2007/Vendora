@@ -29,18 +29,44 @@ func NewOrderRepo(pool *pgxpool.Pool)*OrderRepo{
 // CreateOrder implements [ports.OrderRepository].
 func (o *OrderRepo) CreateOrder(ctx context.Context, order domain.Order) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
-	defer cancel()
-	params:=postgresdb.CreateOrderParams{
-		ID: order.ID,
-		UserID: order.UserID,
-		Status: order.Status.String(),
-		TotalCents: order.TotalCents,
-		CreatedAt: pgtype.Timestamptz{Time: order.CreatedAt,InfinityModifier: 0,Valid: true},
-	}
-	if err:=o.queries.CreateOrder(ctx,params);err!=nil{
-		return err
-	}
-	return nil
+		defer cancel()
+
+		tx, err := o.pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback(ctx)
+
+		qtx := o.queries.WithTx(tx)
+
+		params := postgresdb.CreateOrderParams{
+			ID:         order.ID,
+			UserID:     order.UserID,
+			Status:     order.Status.String(),
+			TotalCents: order.TotalCents,
+			CreatedAt:  pgtype.Timestamptz{Time: order.CreatedAt, Valid: true},
+		}
+		if err := qtx.CreateOrder(ctx, params); err != nil {
+			return err
+		}
+
+		for _, item := range order.Items {
+			itemParams := postgresdb.CreateOrderItemParams{
+				ID:             item.ID,
+				OrderID:        order.ID,
+				ProductID:      item.ProductID,
+				ProductName:    item.ProductName,
+				Sku:            pgtype.Text{String: item.SKU, Valid: item.SKU != ""},
+				Quantity:       int32(item.Quantity),
+				UnitPriceCents: item.UnitPriceCents,
+				CreatedAt:      pgtype.Timestamptz{Time: time.Now(), Valid: true},
+			}
+			if err := qtx.CreateOrderItem(ctx, itemParams); err != nil {
+				return err
+			}
+		}
+
+		return tx.Commit(ctx)
 }
 
 // DeleteOrder implements [ports.OrderRepository].
@@ -57,27 +83,50 @@ func (o *OrderRepo) DeleteOrder(ctx context.Context, orderID uuid.UUID) error {
 func (o *OrderRepo) GetOrderByID(ctx context.Context, orderID uuid.UUID) (domain.Order, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
-	pgOrder,err:=o.queries.GetOrderByID(ctx,orderID)
-	if err!=nil{
-		return domain.Order{},err
+
+	pgOrder, err := o.queries.GetOrderByID(ctx, orderID)
+	if err != nil {
+		return domain.Order{}, err
 	}
-	status,err:=domain.ToStatus(pgOrder.Status)
-	if err!=nil{
-		return domain.Order{},err
+
+	// Busca os itens
+	pgItems, err := o.queries.GetOrderItemsByOrderID(ctx, orderID)
+	if err != nil {
+		return domain.Order{}, err
 	}
+
+	// Mapeia itens
+	items := make([]domain.OrderItem, 0, len(pgItems))
+	for _, pi := range pgItems {
+		items = append(items, domain.OrderItem{
+			ID:             pi.ID,
+			ProductID:      pi.ProductID,
+			ProductName:    pi.ProductName,
+			SKU:            pi.Sku.String,
+			Quantity:       int(pi.Quantity),
+			UnitPriceCents: pi.UnitPriceCents,
+		})
+	}
+
 	var updatedAt *time.Time
-		if pgOrder.UpdatedAt != nil {
-			updatedAt = *pgOrder.UpdatedAt
-		}
-	order:=domain.Order{
-		ID:pgOrder.ID,
-		UserID: pgOrder.UserID,
-		Status: status,
-		TotalCents: pgOrder.TotalCents,
-		CreatedAt: pgOrder.CreatedAt.Time,
-		UpdatedAt: updatedAt,
+	if pgOrder.UpdatedAt != nil {
+		updatedAt = *pgOrder.UpdatedAt
 	}
-	return order,nil
+
+	status, err := domain.ToStatus(pgOrder.Status)
+	if err!=nil{
+		return domain.Order{},err
+	}
+
+	return domain.Order{
+		ID:         pgOrder.ID,
+		UserID:     pgOrder.UserID,
+		Status:     status,
+		TotalCents: pgOrder.TotalCents,
+		Items:      items,
+		CreatedAt:  pgOrder.CreatedAt.Time,
+		UpdatedAt:  updatedAt,
+	}, nil
 }
 
 // GetOrdersByUserID implements [ports.OrderRepository].
