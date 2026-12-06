@@ -352,3 +352,127 @@ func TestUserRepo_GetByID(t *testing.T) {
 		})
 	}
 }
+func TestUserRepo_Update(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	updatedAt := now.Add(5 * time.Minute)
+
+	targetID := uuid.New()
+	initialUser := domain.User{
+		ID:           targetID,
+		Name:         "Initial User",
+		CPF:          domain.CPF("87067123801"),
+		Email:        domain.Email("initial@example.com"),
+		PasswordHash: []byte("$2a$10$initialhashvalue123456789012345678901234"),
+		CreatedAt:    now,
+	}
+
+	otherID := uuid.New()
+	otherUser := domain.User{
+		ID:           otherID,
+		Name:         "Other User",
+		CPF:          domain.CPF("70350483833"),
+		Email:        domain.Email("other@example.com"),
+		PasswordHash: []byte("$2a$10$otherhashvalue12345678901234567890123456"),
+		CreatedAt:    now,
+	}
+
+	cleanupUsers(t, testDB)
+	createUserTest(t, testDB, initialUser)
+	createUserTest(t, testDB, otherUser)
+
+	tests := []struct {
+		name string // description of this test case
+		// Named input parameters for receiver constructor.
+		pool *pgxpool.Pool
+		// Named input parameters for target function.
+		user    domain.User
+		wantErr bool
+	}{
+		{
+			name: "should update existing user",
+			pool: testDB,
+			user: domain.User{
+				ID:           targetID,
+				Name:         "Updated User",
+				CPF:          domain.CPF("05289412058"),
+				Email:        domain.Email("updated@example.com"),
+				PasswordHash: []byte("$2a$10$updatedhashvalue123456789012345678901234"),
+				CreatedAt:    now,
+				UpdatedAt:    &updatedAt,
+			},
+			wantErr: false,
+		},
+		{
+			name: "should fail when email already belongs to another user",
+			pool: testDB,
+			user: domain.User{
+				ID:           targetID,
+				Name:         "Conflict Email User",
+				CPF:          domain.CPF("75174548898"),
+				Email:        otherUser.Email,
+				PasswordHash: []byte("$2a$10$conflictemailhash1234567890123456789012"),
+				CreatedAt:    now,
+				UpdatedAt:    &updatedAt,
+			},
+			wantErr: true,
+		},
+		{
+			name: "should fail when CPF already belongs to another user",
+			pool: testDB,
+			user: domain.User{
+				ID:           targetID,
+				Name:         "Conflict CPF User",
+				CPF:          otherUser.CPF,
+				Email:        domain.Email("conflict-cpf@example.com"),
+				PasswordHash: []byte("$2a$10$conflictcpfhash12345678901234567890123"),
+				CreatedAt:    now,
+				UpdatedAt:    &updatedAt,
+			},
+			wantErr: true,
+		},
+		{
+			name: "should fail when name is empty",
+			pool: testDB,
+			user: domain.User{
+				ID:           targetID,
+				Name:         "",
+				CPF:          domain.CPF("33730818821"),
+				Email:        domain.Email("empty-name@example.com"),
+				PasswordHash: []byte("$2a$10$emptynamehash1234567890123456789012345"),
+				CreatedAt:    now,
+				UpdatedAt:    &updatedAt,
+			},
+			wantErr: true,
+		},
+		{
+			name: "should not fail when updating non-existent user ID",
+			pool: testDB,
+			user: domain.User{
+				ID:           uuid.New(),
+				Name:         "Ghost User",
+				CPF:          domain.CPF("52998224725"),
+				Email:        domain.Email("ghost@example.com"),
+				PasswordHash: []byte("$2a$10$ghosthashvalue1234567890123456789012345"),
+				CreatedAt:    now,
+				UpdatedAt:    &updatedAt,
+			},
+			wantErr: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			u := postgres.NewUserRepo(tt.pool)
+			gotErr := u.Update(t.Context(), tt.user)
+			if gotErr != nil {
+				if !tt.wantErr {
+					t.Errorf("Update() failed: %v", gotErr)
+				}
+				return
+			}
+			if tt.wantErr {
+				t.Fatal("Update() succeeded unexpectedly")
+			}
+		})
+	}
+}
