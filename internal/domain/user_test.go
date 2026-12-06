@@ -64,3 +64,134 @@ func TestParseCPF(t *testing.T) {
 		})
 	}
 }
+
+func TestParseEmail(t *testing.T) {
+	tests := []struct {
+		name string // description of this test case
+		// Named input parameters for target function.
+		email   string
+		want    domain.Email
+		wantErr bool
+	}{
+		{
+			name:    "should accept normal e-mails",
+			email:   "test@gmail.com",
+			want:    "test@gmail.com",
+			wantErr: false,
+		},
+		{
+			name:    "should trim leading and trailing whitespace",
+			email:   "  user@example.com\n\t ",
+			want:    "user@example.com",
+			wantErr: false,
+		},
+		{
+			name:    "should lowercase uppercase characters",
+			email:   "User.Name+Tag@Example.COM",
+			want:    "user.name+tag@example.com",
+			wantErr: false,
+		},
+		{
+			name:    "should accept subdomain email",
+			email:   "admin@mail.corp.example.org",
+			want:    "admin@mail.corp.example.org",
+			wantErr: false,
+		},
+		{
+			name:    "should accept plus addressing and dots in local part",
+			email:   "first.last+newsletter@sub.domain.io",
+			want:    "first.last+newsletter@sub.domain.io",
+			wantErr: false,
+		},
+
+		{
+			name:    "should not accept invalid e-mails",
+			email:   "test at gmail.com",
+			want:    "",
+			wantErr: true,
+		},
+		{
+			name:    "should not accept empty emails",
+			email:   "",
+			want:    "",
+			wantErr: true,
+		},
+		{
+			name:    "should not accept whitespace-only emails",
+			email:   "   \t\n  ",
+			want:    "",
+			wantErr: true,
+		},
+		{
+			name:    "should not accept missing @ symbol",
+			email:   "testgmail.com",
+			want:    "",
+			wantErr: true,
+		},
+		{
+			name:    "should not accept missing local part",
+			email:   "@gmail.com",
+			want:    "",
+			wantErr: true,
+		},
+		{
+			name:    "should not accept missing domain part",
+			email:   "test@",
+			want:    "",
+			wantErr: true,
+		},
+		{
+			name:    "should not accept multiple @ symbols",
+			email:   "user@foo@bar.com",
+			want:    "",
+			wantErr: true,
+		},
+		{
+			name:    "should not accept domain without dot",
+			email:   "user@localhost",
+			want:    "",
+			wantErr: true,
+		},
+		{
+			name:    "should not accept domain starting with dot",
+			email:   "user@.example.com",
+			want:    "",
+			wantErr: true,
+		},
+		{
+			name:    "should not accept domain ending with dot",
+			email:   "user@example.com.",
+			want:    "",
+			wantErr: true,
+		},
+		{
+			name:    "should not accept display name format",
+			email:   "John Doe <john@example.com>",
+			want:    "",
+			wantErr: true,
+		},
+		{
+			name:    "should not accept spaces inside address",
+			email:   "user name@example.com",
+			want:    "",
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, gotErr := domain.ParseEmail(tt.email)
+			if gotErr != nil {
+				if !tt.wantErr {
+					t.Errorf("ParseEmail() failed: %v", gotErr)
+				}
+				return
+			}
+			if tt.wantErr {
+				t.Fatal("ParseEmail() succeeded unexpectedly")
+			}
+			if got != tt.want {
+				t.Errorf("ParseEmail() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
