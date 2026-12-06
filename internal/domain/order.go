@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"errors"
 	"fmt"
 	"time"
 	"uuid"
@@ -14,6 +15,8 @@ const (
 	StatusCancelled
 	StatusFailed
 )
+
+var InvalidStatusError = errors.New("invalid status")
 
 type Order struct {
 	ID         uuid.UUID
@@ -37,4 +40,17 @@ func (s OrderStatus) String() string {
 	default:
 		return fmt.Sprintf("status(%d)", int(s))
 	}
+}
+func ToStatus(status string) (OrderStatus,error){
+	switch status{
+		case StatusPending.String():
+			return StatusPending,nil
+		case StatusPaid.String():
+			return StatusPaid,nil
+		case StatusCancelled.String():
+			return StatusCancelled,nil
+		case StatusFailed.String():
+			return StatusFailed,nil
+	}
+	return StatusFailed,InvalidStatusError
 }
