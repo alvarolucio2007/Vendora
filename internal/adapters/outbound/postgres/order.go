@@ -65,7 +65,6 @@ func (o *OrderRepo) CreateOrder(ctx context.Context, order domain.Order) error {
 				return err
 			}
 		}
-
 		return tx.Commit(ctx)
 }
 
@@ -89,13 +88,11 @@ func (o *OrderRepo) GetOrderByID(ctx context.Context, orderID uuid.UUID) (domain
 		return domain.Order{}, err
 	}
 
-	// Busca os itens
 	pgItems, err := o.queries.GetOrderItemsByOrderID(ctx, orderID)
 	if err != nil {
 		return domain.Order{}, err
 	}
 
-	// Mapeia itens
 	items := make([]domain.OrderItem, 0, len(pgItems))
 	for _, pi := range pgItems {
 		items = append(items, domain.OrderItem{
