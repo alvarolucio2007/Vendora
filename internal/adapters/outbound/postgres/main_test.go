@@ -8,7 +8,10 @@ import (
 	"time"
 
 	"github.com/golang-migrate/migrate/v4"
+	_ "github.com/golang-migrate/migrate/v4/database/postgres"
+	_ "github.com/golang-migrate/migrate/v4/source/file"
 	"github.com/jackc/pgx/v5/pgxpool"
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
@@ -68,7 +71,7 @@ func setupTestDB(ctx context.Context) (*pgxpool.Pool, *postgres.PostgresContaine
 }
 
 func runMigrations(connStr string) error {
-	m, err := migrate.New("file:../../../database/migrations/", connStr)
+	m, err := migrate.New("file:./../../../../database/migrations/", connStr)
 	if err != nil {
 		return err
 	}
