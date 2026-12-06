@@ -19,7 +19,7 @@ func cleanupOrdersAndUsers(t *testing.T, pool *pgxpool.Pool) {
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_, err := pool.Exec(ctx, "TRUNCATE TABLE orders, users RESTART IDENTITY CASCADE")
+		_, err := pool.Exec(ctx, "TRUNCATE TABLE order_items, orders, users RESTART IDENTITY CASCADE")
 		require.NoError(t, err)
 	})
 }
@@ -55,13 +55,25 @@ func createOrderTest(t *testing.T, pool *pgxpool.Pool, order domain.Order) {
 	require.NoError(t, r.CreateOrder(t.Context(), order))
 }
 
-func newTestOrder(userID uuid.UUID, status domain.OrderStatus, totalCents int64, now time.Time) domain.Order {
+func newTestOrder(userID uuid.UUID, status domain.OrderStatus, totalCents int64, now time.Time, items ...domain.OrderItem) domain.Order {
 	return domain.Order{
 		ID:         uuid.New(),
 		UserID:     userID,
 		Status:     status,
 		TotalCents: totalCents,
+		Items:      items,
 		CreatedAt:  now,
+	}
+}
+
+func newTestOrderItem(productName, sku string, quantity int, unitPriceCents int64) domain.OrderItem {
+	return domain.OrderItem{
+		ID:             uuid.New(),
+		ProductID:      uuid.New(),
+		ProductName:    productName,
+		SKU:            sku,
+		Quantity:       quantity,
+		UnitPriceCents: unitPriceCents,
 	}
 }
 func TestOrderRepo_CreateOrder(t *testing.T) {
@@ -170,6 +182,54 @@ func TestOrderRepo_CreateOrder(t *testing.T) {
 			order:   newTestOrder(userA.ID, domain.StatusPending, 500, now),
 			wantErr: true,
 		},
+		{
+			name: "should create order with items",
+			pool: testDB,
+			ctx:  t.Context(),
+			order: domain.Order{
+				ID:         uuid.New(),
+				UserID:     userA.ID,
+				Status:     domain.StatusPending,
+				TotalCents: 4200,
+				CreatedAt:  now,
+				Items: []domain.OrderItem{
+					newTestOrderItem("Product A", "SKU-A", 2, 1000),
+					newTestOrderItem("Product B", "SKU-B", 1, 2200),
+				},
+			},
+			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
+				got, err := postgres.NewOrderRepo(pool).GetOrderByID(t.Context(), id)
+				require.NoError(t, err)
+				require.Len(t, got.Items, 2)
+				require.ElementsMatch(t, []domain.OrderItem{
+					{ID: got.Items[0].ID, ProductID: got.Items[0].ProductID,
+						ProductName: "Product A", SKU: "SKU-A", Quantity: 2, UnitPriceCents: 1000},
+					{ID: got.Items[1].ID, ProductID: got.Items[1].ProductID,
+						ProductName: "Product B", SKU: "SKU-B", Quantity: 1, UnitPriceCents: 2200},
+				}, got.Items)
+			},
+		},
+		{
+			name: "should accept item with empty sku",
+			pool: testDB,
+			ctx:  t.Context(),
+			order: domain.Order{
+				ID:         uuid.New(),
+				UserID:     userA.ID,
+				Status:     domain.StatusPending,
+				TotalCents: 500,
+				CreatedAt:  now,
+				Items: []domain.OrderItem{
+					newTestOrderItem("Product C", "", 1, 500),
+				},
+			},
+			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
+				got, err := postgres.NewOrderRepo(pool).GetOrderByID(t.Context(), id)
+				require.NoError(t, err)
+				require.Len(t, got.Items, 1)
+				require.Equal(t, "", got.Items[0].SKU)
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -191,13 +251,45 @@ func TestOrderRepo_CreateOrder(t *testing.T) {
 		})
 	}
 }
+func TestOrderRepo_CreateOrder_RollbackOnItemFailure(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	cleanupOrdersAndUsers(t, testDB)
+
+	user := seedOrderUser(t, testDB)
+	dupItemID := uuid.New()
+	orderID := uuid.New()
+
+	order := domain.Order{
+		ID:         orderID,
+		UserID:     user.ID,
+		Status:     domain.StatusPending,
+		TotalCents: 2000,
+		CreatedAt:  now,
+		Items: []domain.OrderItem{
+			{ID: dupItemID, ProductID: uuid.New(), ProductName: "A", SKU: "A", Quantity: 1, UnitPriceCents: 1000},
+			{ID: dupItemID, ProductID: uuid.New(), ProductName: "B", SKU: "B", Quantity: 1, UnitPriceCents: 1000},
+		},
+	}
+
+	r := postgres.NewOrderRepo(testDB)
+	require.Error(t, r.CreateOrder(t.Context(), order))
+
+	_, err := r.GetOrderByID(t.Context(), orderID)
+	require.Error(t, err)
+}
 func TestOrderRepo_GetOrderByID(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	cleanupOrdersAndUsers(t, testDB)
 
 	user := seedOrderUser(t, testDB)
-	seedOrder := newTestOrder(user.ID, domain.StatusPaid, 4200, now)
+	seedOrder := newTestOrder(user.ID, domain.StatusPaid, 4200, now,
+		newTestOrderItem("Product A", "SKU-A", 2, 1000),
+		newTestOrderItem("Product B", "SKU-B", 1, 2200),
+	)
 	createOrderTest(t, testDB, seedOrder)
+
+	seedOrderNoItems := newTestOrder(user.ID, domain.StatusPaid, 100, now)
+	createOrderTest(t, testDB, seedOrderNoItems)
 
 	tests := []struct {
 		name    string
@@ -207,13 +299,6 @@ func TestOrderRepo_GetOrderByID(t *testing.T) {
 		want    *domain.Order
 		wantErr bool
 	}{
-		{
-			name:    "should return existing order",
-			pool:    testDB,
-			ctx:     t.Context(),
-			orderID: seedOrder.ID,
-			want:    &seedOrder,
-		},
 		{
 			name:    "should fail for non-existent order",
 			pool:    testDB,
@@ -227,6 +312,20 @@ func TestOrderRepo_GetOrderByID(t *testing.T) {
 			ctx:     createCanceledContext(t),
 			orderID: seedOrder.ID,
 			wantErr: true,
+		},
+		{
+			name:    "should return existing order with items",
+			pool:    testDB,
+			ctx:     t.Context(),
+			orderID: seedOrder.ID,
+			want:    &seedOrder,
+		},
+		{
+			name:    "should return order with empty items",
+			pool:    testDB,
+			ctx:     t.Context(),
+			orderID: seedOrderNoItems.ID,
+			want:    &seedOrderNoItems,
 		},
 	}
 
@@ -253,6 +352,10 @@ func TestOrderRepo_GetOrderByID(t *testing.T) {
 			} else {
 				require.NotNil(t, got.UpdatedAt)
 				require.True(t, tt.want.UpdatedAt.Equal(*got.UpdatedAt))
+			}
+			require.Len(t, got.Items, len(tt.want.Items))
+			for _, wantItem := range tt.want.Items {
+				require.Contains(t, got.Items, wantItem)
 			}
 		})
 	}
@@ -588,5 +691,7 @@ func TestOrderRepo_DeleteOrder(t *testing.T) {
 				tt.verify(t, tt.pool, tt.orderID)
 			}
 		})
+		_, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), order2.ID)
+		require.NoError(t, err)
 	}
 }
