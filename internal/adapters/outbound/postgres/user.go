@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"strings"
+	"time"
 	"uuid"
 
 	"github.com/alvarolucio2007/vendora/internal/adapters/outbound/postgres/postgresdb"
@@ -112,6 +113,10 @@ func (u *UserRepo) GetByID(ctx context.Context, userID uuid.UUID) (domain.User, 
 	if err != nil {
 		return domain.User{}, err
 	}
+	var updatedAt *time.Time
+	if pgUser.UpdatedAt != nil {
+		updatedAt = *pgUser.UpdatedAt
+	}
 	user := domain.User{
 		ID:           pgUser.ID,
 		Name:         pgUser.Name,
@@ -119,6 +124,7 @@ func (u *UserRepo) GetByID(ctx context.Context, userID uuid.UUID) (domain.User, 
 		Email:        domain.Email(pgUser.Email),
 		PasswordHash: pgUser.PasswordHash,
 		CreatedAt:    pgUser.CreatedAt.Time,
+		UpdatedAt: updatedAt,
 	}
 	return user, nil
 }
