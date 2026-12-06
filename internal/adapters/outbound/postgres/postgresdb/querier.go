@@ -12,10 +12,12 @@ import (
 
 type Querier interface {
 	CreateOrder(ctx context.Context, arg CreateOrderParams) error
+	CreateOrderItem(ctx context.Context, arg CreateOrderItemParams) error
 	CreateUser(ctx context.Context, arg CreateUserParams) error
 	DeleteOrder(ctx context.Context, id uuid.UUID) error
 	DeleteUser(ctx context.Context, id uuid.UUID) error
 	GetOrderByID(ctx context.Context, id uuid.UUID) (Order, error)
+	GetOrderItemsByOrderID(ctx context.Context, orderID uuid.UUID) ([]OrderItem, error)
 	GetOrdersByUserID(ctx context.Context, userID uuid.UUID) ([]Order, error)
 	GetUserByEmail(ctx context.Context, lower string) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
