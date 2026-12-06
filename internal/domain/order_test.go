@@ -62,7 +62,6 @@ func TestToStatus(t *testing.T) {
 		want    domain.OrderStatus
 		wantErr bool
 	}{
-		// Casos válidos
 		{
 			name:    "should parse pending status",
 			status:  "pending",
@@ -88,7 +87,6 @@ func TestToStatus(t *testing.T) {
 			wantErr: false,
 		},
 
-		// Casos inválidos
 		{
 			name:    "shouldn't accept empty string",
 			status:  "",
