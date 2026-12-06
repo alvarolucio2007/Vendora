@@ -16,7 +16,7 @@ const (
 	StatusFailed
 )
 
-var InvalidStatusError = errors.New("invalid status")
+var ErrInvalidStatus = errors.New("invalid status")
 
 type Order struct {
 	ID         uuid.UUID
