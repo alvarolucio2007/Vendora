@@ -18,6 +18,8 @@ var (
 	ErrInvalidEmail = errors.New("invalid email")
 	// ErrEmailAlreadyExists indicates that a user with the given email already exists.
 	ErrEmailAlreadyExists = errors.New("email already exists")
+	// ErrInvalidName indicates that the inserted name is invalid, including, for example, only whitespaces.
+	ErrInvalidName = errors.New("invalid name")
 
 	reNonDigits = regexp.MustCompile(`\D`)
 )
