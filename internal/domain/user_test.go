@@ -19,29 +19,102 @@ func TestParseCPF(t *testing.T) {
 			raw:     "870.671.238-01",
 			want:    "87067123801",
 			wantErr: false,
-		}, {
+		},
+		{
 			name:    "should accept valid CPFs without punctuation",
 			raw:     "70350483833",
 			want:    "70350483833",
 			wantErr: false,
-		}, {
+		},
+		{
+			name:    "should strip surrounding spaces and extra non-digit characters",
+			raw:     "  870.671.238-01\n ",
+			want:    "87067123801",
+			wantErr: false,
+		},
+		{
+			name:    "should accept valid CPF starting with zero",
+			raw:     "015.163.928-09",
+			want:    "01516392809",
+			wantErr: false,
+		},
+		{
+			name:    "should accept valid CPF where check digit calculation yields zero",
+			raw:     "870.671.238-01",
+			want:    "87067123801",
+			wantErr: false,
+		},
+
+		// Casos inválidos
+		{
 			name:    "shouldn't accept CPFs of invalid length",
 			raw:     "1",
 			want:    "",
 			wantErr: true,
-		}, {
+		},
+		{
+			name:    "shouldn't accept empty string",
+			raw:     "",
+			want:    "",
+			wantErr: true,
+		},
+		{
+			name:    "shouldn't accept whitespace-only string",
+			raw:     "   \t\n ",
+			want:    "",
+			wantErr: true,
+		},
+		{
 			name:    "shouldn't accept non-CPFs",
 			raw:     "not a CPF",
 			want:    "",
 			wantErr: true,
-		}, {
+		},
+		{
+			name:    "shouldn't accept CPF with fewer than 11 digits",
+			raw:     "870.671.238-0",
+			want:    "",
+			wantErr: true,
+		},
+		{
+			name:    "shouldn't accept CPF with more than 11 digits",
+			raw:     "870.671.238-019",
+			want:    "",
+			wantErr: true,
+		},
+		{
+			name:    "shouldn't accept repeated digits",
+			raw:     "000.000.000-00",
+			want:    "",
+			wantErr: true,
+		},
+		{
+			name:    "shouldn't accept another repeated-digit sequence",
+			raw:     "11111111111",
+			want:    "",
+			wantErr: true,
+		},
+		{
 			name:    "shouldn't accept invalid CPFs with punctuation",
 			raw:     "751.745.488-97", // this is invalid, correct would be 751.745.488-98
 			want:    "",
 			wantErr: true,
-		}, {
+		},
+		{
 			name:    "shouldn't accept invalid CPFs without punctuation",
-			raw:     "33730818820", //this is invalid, correct would be 33730818821
+			raw:     "33730818820", // this is invalid, correct would be 33730818821
+			want:    "",
+			wantErr: true,
+		},
+		{
+			name:    "shouldn't accept CPF with wrong first check digit",
+			raw:     "870.671.238-11",
+			want:    "",
+			wantErr: true,
+		},
+		{
+			name:    "shouldn't accept CPF with wrong second check digit",
+			raw:     "870.671.238-02",
 			want:    "",
 			wantErr: true,
 		},
