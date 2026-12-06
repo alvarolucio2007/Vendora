@@ -90,6 +90,11 @@ func (u *UserRepo) GetByEmail(ctx context.Context, email string) (domain.User, e
 	if err != nil {
 		return domain.User{}, err
 	}
+
+	var updatedAt *time.Time
+	if pgUser.UpdatedAt != nil {
+		updatedAt = *pgUser.UpdatedAt
+	}
 	user := domain.User{
 		ID:           uuid.UUID(pgUser.ID),
 		Name:         pgUser.Name,
@@ -97,6 +102,7 @@ func (u *UserRepo) GetByEmail(ctx context.Context, email string) (domain.User, e
 		Email:        domain.Email(pgUser.Email),
 		PasswordHash: pgUser.PasswordHash,
 		CreatedAt:    pgUser.CreatedAt.Time,
+		UpdatedAt: 	  updatedAt,
 	}
 	return user, nil
 }
