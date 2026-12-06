@@ -209,3 +209,74 @@ func TestUserRepo_Delete(t *testing.T) {
 		})
 	}
 }
+func TestUserRepo_GetByEmail(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	existingUser := domain.User{
+		ID:           uuid.New(),
+		Name:         "Existing User",
+		CPF:          domain.CPF("87067123801"),
+		Email:        domain.Email("existing@example.com"),
+		PasswordHash: []byte("$2a$10$examplehashvalue12345678901234567890123456"),
+		CreatedAt:    now,
+	}
+
+	cleanupUsers(t, testDB)
+	createUserTest(t, testDB, existingUser)
+
+	tests := []struct {
+		name string // description of this test case
+		// Named input parameters for receiver constructor.
+		pool *pgxpool.Pool
+		// Named input parameters for target function.
+		email   string
+		want    domain.User
+		wantErr bool
+	}{
+		{
+			name:    "should return user when email exists",
+			pool:    testDB,
+			email:   "existing@example.com",
+			want:    existingUser,
+			wantErr: false,
+		},
+		{
+			name:    "should fail when email does not exist",
+			pool:    testDB,
+			email:   "notfound@example.com",
+			want:    domain.User{},
+			wantErr: true,
+		},
+		{
+			name:    "should fail when email is empty",
+			pool:    testDB,
+			email:   "",
+			want:    domain.User{},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			u := postgres.NewUserRepo(tt.pool)
+			got, gotErr := u.GetByEmail(t.Context(), tt.email)
+			if gotErr != nil {
+				if !tt.wantErr {
+					t.Errorf("GetByEmail() failed: %v", gotErr)
+				}
+				return
+			}
+			if tt.wantErr {
+				t.Fatal("GetByEmail() succeeded unexpectedly")
+			}
+			if got.ID != tt.want.ID ||
+				got.Name != tt.want.Name ||
+				got.CPF != tt.want.CPF ||
+				got.Email != tt.want.Email ||
+				string(got.PasswordHash) != string(tt.want.PasswordHash) ||
+				!got.CreatedAt.Equal(tt.want.CreatedAt) {
+				t.Errorf("GetByEmail() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
