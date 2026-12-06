@@ -23,8 +23,17 @@ type Order struct {
 	UserID     uuid.UUID
 	Status     OrderStatus
 	TotalCents int64
+	Items []OrderItem
 	CreatedAt  time.Time
 	UpdatedAt  *time.Time
+}
+type OrderItem struct{
+	ID uuid.UUID
+	ProductID uuid.UUID
+	ProductName string
+	SKU string
+	Quantity int
+	UnitPriceCents int64
 }
 
 func (s OrderStatus) String() string {
