@@ -145,8 +145,8 @@ func TestToStatus(t *testing.T) {
 					t.Errorf("ToStatus() failed: %v", gotErr)
 					return
 				}
-				if !errors.Is(gotErr, domain.InvalidStatusError) {
-					t.Errorf("ToStatus() error = %v, want %v", gotErr, domain.InvalidStatusError)
+				if !errors.Is(gotErr, domain.ErrInvalidStatus) {
+					t.Errorf("ToStatus() error = %v, want %v", gotErr, domain.ErrInvalidStatus)
 				}
 				if got != tt.want {
 					t.Errorf("ToStatus() = %v, want %v", got, tt.want)
