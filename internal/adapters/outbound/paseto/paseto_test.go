@@ -191,7 +191,6 @@ func TestPasetoAuthenticator_CreateToken_Format(t *testing.T) {
 	require.Equal(t, "local", parts[1])
 	require.NotEmpty(t, parts[2])
 
-	// payload é base64url sem padding
 	_, err := base64.RawURLEncoding.DecodeString(parts[2])
 	require.NoError(t, err, "payload should be valid base64url")
 }
@@ -311,7 +310,6 @@ func TestPasetoAuthenticator_VerifyToken_WrongKey(t *testing.T) {
 	require.ErrorIs(t, err, ports.ErrInvalidToken)
 	require.Equal(t, ports.Claims{}, got)
 
-	// E o inverso também
 	token2 := mustCreateToken(t, b, validClaims())
 	_, err = a.VerifyToken(token2)
 	require.Error(t, err)
