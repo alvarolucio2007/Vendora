@@ -16,10 +16,10 @@ WHERE LOWER(email) = LOWER($1) LIMIT 1;
 -- name: UpdateUser :exec
 UPDATE users
 SET
-    name = $1,
-    cpf = $2,
-    email = $3,
-    password_hash = $4,
+    name = COALESCE(NULLIF($1,''),name),
+    cpf = COALESCE(NULLIF($2,''),cpf),
+    email = COALESCE(NULLIF($3,''),email),
+    password_hash = COALESCE($4,password_hash),
     updated_at = $5
 WHERE id = $6;
 
