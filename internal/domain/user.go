@@ -20,6 +20,10 @@ var (
 	ErrEmailAlreadyExists = errors.New("email already exists")
 	// ErrInvalidName indicates that the inserted name is invalid, including, for example, only whitespaces.
 	ErrInvalidName = errors.New("invalid name")
+	// ErrInvalidCredentials indicates that either the username or password are wrong.
+	ErrInvalidCredentials = errors.New("invalid credentials")
+	// ErrNotFound indicates that the resource was not found.
+	ErrNotFound = errors.New("not found")
 
 	reNonDigits = regexp.MustCompile(`\D`)
 )

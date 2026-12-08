@@ -95,18 +95,18 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 const updateUser = `-- name: UpdateUser :exec
 UPDATE users
 SET
-    name = $1,
-    cpf = $2,
-    email = $3,
-    password_hash = $4,
+    name = COALESCE(NULLIF($1,''),name),
+    cpf = COALESCE(NULLIF($2,''),cpf),
+    email = COALESCE(NULLIF($3,''),email),
+    password_hash = COALESCE($4,password_hash),
     updated_at = $5
 WHERE id = $6
 `
 
 type UpdateUserParams struct {
-	Name         string
-	Cpf          pgtype.Text
-	Email        string
+	Column1      interface{}
+	Column2      interface{}
+	Column3      interface{}
 	PasswordHash []byte
 	UpdatedAt    **time.Time
 	ID           uuid.UUID
@@ -114,9 +114,9 @@ type UpdateUserParams struct {
 
 func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) error {
 	_, err := q.db.Exec(ctx, updateUser,
-		arg.Name,
-		arg.Cpf,
-		arg.Email,
+		arg.Column1,
+		arg.Column2,
+		arg.Column3,
 		arg.PasswordHash,
 		arg.UpdatedAt,
 		arg.ID,
