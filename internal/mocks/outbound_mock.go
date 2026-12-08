@@ -15,7 +15,7 @@ import (
 	uuid "uuid"
 
 	domain "github.com/alvarolucio2007/vendora/internal/domain"
-	outbound "github.com/alvarolucio2007/vendora/internal/ports/outbound"
+	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -304,7 +304,7 @@ func (m *MockAuthenticator) EXPECT() *MockAuthenticatorMockRecorder {
 }
 
 // CreateToken mocks base method.
-func (m *MockAuthenticator) CreateToken(claims outbound.Claims) (string, error) {
+func (m *MockAuthenticator) CreateToken(claims ports.Claims) (string, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "CreateToken", claims)
 	ret0, _ := ret[0].(string)
@@ -319,10 +319,10 @@ func (mr *MockAuthenticatorMockRecorder) CreateToken(claims any) *gomock.Call {
 }
 
 // VerifyToken mocks base method.
-func (m *MockAuthenticator) VerifyToken(token string) (outbound.Claims, error) {
+func (m *MockAuthenticator) VerifyToken(token string) (ports.Claims, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "VerifyToken", token)
-	ret0, _ := ret[0].(outbound.Claims)
+	ret0, _ := ret[0].(ports.Claims)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
