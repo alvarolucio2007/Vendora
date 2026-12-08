@@ -161,7 +161,8 @@ func normalizeStringPointer(s *string)string{
 // Can return an error if hashing fails or if the persistence layer rejects
 // the update for any other reason.
 func (s *UserService) UpdateUser(ctx context.Context,payload UpdateUserPayload)error{
-	user:=domain.User{ID: payload.ID}
+	now:=time.Now()
+	user:=domain.User{ID: payload.ID,UpdatedAt: &now}
 	if normalizedName:=normalizeStringPointer(payload.Name);normalizedName!=""{
 		user.Name=normalizedName
 	}
@@ -223,7 +224,11 @@ func (s *UserService) DeleteUser(ctx context.Context,id uuid.UUID)error{
 // or if token generation fails. These errors are not masked because they
 // indicate an infrastructure problem, not an invalid credential.
 func (s *UserService) VerifyUser(ctx context.Context,email,password string)(string,error){
-	user,err:=s.repo.GetByEmail(ctx,email)
+	parsedEmail,err:=domain.ParseEmail(email)
+	if err!=nil{
+		return "",err
+	}
+	user,err:=s.repo.GetByEmail(ctx,parsedEmail.String())
 	if err != nil {
 			if errors.Is(err, domain.ErrNotFound) {
 				return "", domain.ErrInvalidCredentials
