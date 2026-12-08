@@ -174,11 +174,11 @@ func (s *UserService) UpdateUser(ctx context.Context,payload UpdateUserPayload)e
 	    user.CPF = normalizedCPF
 	}
 	if raw := normalizeStringPointer(payload.Email); raw != "" {
-    normalizedEmail, err := domain.ParseEmail(raw)
-    if err != nil {
-        return err
-    }
-    user.Email = normalizedEmail
+	    normalizedEmail, err := domain.ParseEmail(raw)
+	    if err != nil {
+	        return err
+	    }
+	    user.Email = normalizedEmail
 	}
 	if normalizedPassword:=normalizeStringPointer(payload.Password);normalizedPassword!=""{
 		passHash,err:=s.hasher.Hash(normalizedPassword)

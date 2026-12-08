@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 	"uuid"
@@ -10,6 +11,7 @@ import (
 	"github.com/alvarolucio2007/vendora/internal/domain"
 	"github.com/alvarolucio2007/vendora/internal/platform"
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -88,6 +90,9 @@ func (u *UserRepo) GetByEmail(ctx context.Context, email string) (domain.User, e
 	defer cancel()
 	pgUser, err := u.queries.GetUserByEmail(ctx, email)
 	if err != nil {
+		if errors.Is(err,pgx.ErrNoRows){
+			return domain.User{},domain.ErrNotFound
+		}
 		return domain.User{}, err
 	}
 
