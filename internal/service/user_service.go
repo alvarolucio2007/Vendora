@@ -22,6 +22,18 @@ type UserService struct{
 	hasher ports.Hasher
 	auth ports.Authenticator
 }
+// NewUserService wires the outbound ports required by [UserService] into a
+// ready-to-use instance.
+//
+// All three dependencies are mandatory: a nil [ports.UserRepository],
+// [ports.Hasher] or [ports.Authenticator] yields a service that panics on the
+// first method call that needs the missing port. Construction does not validate
+// the arguments ,validation is deferred to use time on purpose, so the
+// composition root can decide how to report misconfiguration.
+//
+func NewUserService(repo ports.UserRepository, hasher ports.Hasher, auth ports.Authenticator) *UserService {
+	return &UserService{repo: repo, hasher: hasher, auth: auth}
+}
 // CreateUserPayload carries the raw input for [UserService.CreateNewUser].
 //
 // [CreateUserPayload.CPF] and [CreateUserPayload.Email] are validated against
