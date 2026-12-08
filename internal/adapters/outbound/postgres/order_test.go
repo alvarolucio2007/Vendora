@@ -72,7 +72,7 @@ func newTestOrderItem(productName, sku string, quantity int, unitPriceCents int6
 		ProductID:      uuid.New(),
 		ProductName:    productName,
 		SKU:            sku,
-		Quantity:       quantity,
+		Quantity:       int32(quantity),
 		UnitPriceCents: unitPriceCents,
 	}
 }

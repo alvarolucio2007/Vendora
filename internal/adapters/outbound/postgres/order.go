@@ -136,7 +136,7 @@ func (o *OrderRepo) GetOrderByID(ctx context.Context, orderID uuid.UUID) (domain
 			ProductID:      pi.ProductID,
 			ProductName:    pi.ProductName,
 			SKU:            pi.Sku.String,
-			Quantity:       int(pi.Quantity),
+			Quantity:       int32(pi.Quantity),
 			UnitPriceCents: pi.UnitPriceCents,
 		})
 	}

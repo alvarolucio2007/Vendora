@@ -41,7 +41,7 @@ type OrderItem struct{
 	ProductID uuid.UUID
 	ProductName string
 	SKU string
-	Quantity int
+	Quantity int32
 	UnitPriceCents int64
 }
 // String returns the database representation of the status.
