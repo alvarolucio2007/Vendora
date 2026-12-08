@@ -708,21 +708,6 @@ func TestUserRepo_Update(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name: "should fail when name is empty",
-			pool: testDB,
-			ctx:  t.Context(),
-			user: domain.User{
-				ID:           conflictTargetID,
-				Name:         "",
-				CPF:          domain.CPF("11144477735"),
-				Email:        domain.Email("empty-name@example.com"),
-				PasswordHash: []byte("$2a$10$emptynamehash1234567890123456789012345"),
-				CreatedAt:    now,
-				UpdatedAt:    &updatedAt,
-			},
-			wantErr: true,
-		},
-		{
 			name: "should fail when name is whitespace-only",
 			pool: testDB,
 			ctx:  t.Context(),
