@@ -384,7 +384,7 @@ func TestPasetoAuthenticator_VerifyToken_MissingFields(t *testing.T) {
 			name: "missing id",
 			setup: func(tok *paseto.Token) {
 				tok.SetString("email", "a@b.c")
-				tok.Set("user_id", uuid.New())
+				require.NoError(t,tok.Set("user_id", uuid.New()))
 			},
 		},
 		{
@@ -392,14 +392,14 @@ func TestPasetoAuthenticator_VerifyToken_MissingFields(t *testing.T) {
 			setup: func(tok *paseto.Token) {
 				tok.SetString("id", "not-a-uuid")
 				tok.SetString("email", "a@b.c")
-				tok.Set("user_id", uuid.New())
+				require.NoError(t,tok.Set("user_id", uuid.New()))
 			},
 		},
 		{
 			name: "missing email",
 			setup: func(tok *paseto.Token) {
 				tok.SetString("id", uuid.New().String())
-				tok.Set("user_id", uuid.New())
+				require.NoError(t,tok.Set("user_id", uuid.New()))
 			},
 		},
 		{
@@ -414,7 +414,7 @@ func TestPasetoAuthenticator_VerifyToken_MissingFields(t *testing.T) {
 			setup: func(tok *paseto.Token) {
 				tok.SetString("id", uuid.New().String())
 				tok.SetString("email", "a@b.c")
-				tok.Set("user_id", 42)
+				require.NoError(t,tok.Set("user_id", 42))
 			},
 		},
 	}
