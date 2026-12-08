@@ -143,6 +143,9 @@ func (u *UserRepo) GetByID(ctx context.Context, userID uuid.UUID) (domain.User, 
 func (u *UserRepo) Update(ctx context.Context, user domain.User) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	if len(user.Name)>0 && strings.TrimSpace(user.Name)==""{ //preventing whitespace-only (len>0 and when trimmed, is empty = just whitespace)
+		return domain.ErrInvalidName
+	}
 	if err := u.queries.UpdateUser(ctx, postgresdb.UpdateUserParams{
 		ID:           user.ID,
 		Column1:         user.Name, //for some reason sqlc compiles this to Column1. check users.sql
