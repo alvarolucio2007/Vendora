@@ -16,9 +16,9 @@ WHERE user_id = $1;
 -- name: UpdateOrder :exec
 UPDATE orders
 SET
-    user_id = $1,
-    status = $2,
-    total_cents = $3,
+    user_id = COALESCE(NULLIF($1::uuid,'00000000-0000-0000-0000-000000000000'::uuid),user_id),
+    status = COALESCE(NULLIF($2,''),status),
+    total_cents = COALESCE($3::bigint,total_cents),
     updated_at = $4
 WHERE id = $5;
 
