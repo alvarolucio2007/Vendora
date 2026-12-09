@@ -89,10 +89,7 @@ var (
 // current time, and [Claims.ExpiresAt] is [Claims.IssuedAt] plus duration.
 //
 // Returns [ErrInvalidUserID] if userID is the zero UUID.
-// Returns [ErrInvalidDuration] if duration is negative.
-//
-// A zero duration is accepted and produces an already-expired token;
-// callers that need a non-zero lifetime must validate duration themselves.
+// Returns [ErrInvalidDuration] if duration is zero or negative.
 func NewClaims(email string, userID uuid.UUID, duration time.Duration) (Claims, error) {
 	if userID == uuid.Nil() {
 		return Claims{}, ErrInvalidUserID
