@@ -185,7 +185,7 @@ func (o *OrderRepo) GetOrderByID(ctx context.Context, orderID uuid.UUID) (domain
 // Returns an empty (non-nil) slice if the user has no orders. A non-existent
 // user yields an empty slice, not an error.
 //
-// Can return [domain.ErrNotFound] if the query returns no rows (this is
+// Can return [domain.ErrOrderNotFound] if the query returns no rows (this is
 // unusual since it is a list query, but mapped for consistency).
 // Can return [domain.ErrInvalidStatus] if any stored status is unknown.
 //
@@ -196,7 +196,7 @@ func (o *OrderRepo) GetOrdersByUserID(ctx context.Context, userID uuid.UUID) ([]
 	pgOrders,err:=o.queries.GetOrdersByUserID(ctx,userID)
 	if err!=nil{
 		if errors.Is(err,pgx.ErrNoRows){
-			return nil,domain.ErrNotFound
+			return nil,domain.ErrOrderNotFound
 		}
 		return nil,err
 	}
