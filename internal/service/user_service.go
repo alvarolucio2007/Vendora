@@ -11,6 +11,19 @@ import (
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
 )
 
+// DerefOrZero dereferences ptr when non-nil and returns the zero value of T
+// otherwise.
+//
+// Useful for normalizing optional pointer fields before passing values to
+// queries or APIs that use zero values (such as "", 0, false, or [uuid.Nil])
+// as sentinels to leave a field unchanged.
+func DerefOrZero[T any](ptr *T) T{
+	if ptr==nil{
+		var null T
+		return null
+	}
+	return *ptr
+}
 // UserService orchestrates user-related use cases: registration, lookup,
 // update, deletion and authentication.
 //
@@ -125,17 +138,6 @@ type UpdateUserPayload struct{
 	Email *string
 	Password *string
 }
-// normalizeStringPointer dereferences s when non-nil and returns the empty
-// string otherwise.
-//
-// Used by [UserService.UpdateUser] to treat a nil pointer and a pointer to
-// the empty string identically: both mean "leave this field unchanged".
-func normalizeStringPointer(s *string)string{
-	if s!=nil{
-		return *s
-	}
-	return ""
-}
 // UpdateUser implements the partial-update use case for users.
 //
 // Each field in [UpdateUserPayload] is applied independently:
@@ -163,24 +165,25 @@ func normalizeStringPointer(s *string)string{
 func (s *UserService) UpdateUser(ctx context.Context,payload UpdateUserPayload)error{
 	now:=time.Now()
 	user:=domain.User{ID: payload.ID,UpdatedAt: &now}
-	if normalizedName:=normalizeStringPointer(payload.Name);normalizedName!=""{
+	if normalizedName:=DerefOrZero(payload.Name);normalizedName!=""{
 		user.Name=normalizedName
 	}
-	if raw := normalizeStringPointer(payload.CPF); raw != "" {
+
+	if raw := DerefOrZero(payload.CPF); raw != "" {
 	    normalizedCPF, err := domain.ParseCPF(raw)
 	    if err != nil {
 	        return err
     	}
 	    user.CPF = normalizedCPF
 	}
-	if raw := normalizeStringPointer(payload.Email); raw != "" {
+	if raw := DerefOrZero(payload.Email); raw != "" {
 	    normalizedEmail, err := domain.ParseEmail(raw)
 	    if err != nil {
 	        return err
 	    }
 	    user.Email = normalizedEmail
 	}
-	if normalizedPassword:=normalizeStringPointer(payload.Password);normalizedPassword!=""{
+	if normalizedPassword:=DerefOrZero(payload.Password);normalizedPassword!=""{
 		passHash,err:=s.hasher.Hash(normalizedPassword)
 		if err!=nil{
 			return err
