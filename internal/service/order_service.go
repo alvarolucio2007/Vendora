@@ -9,16 +9,41 @@ import (
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
 )
 
+// OrderService orchestrates order-related use cases: creation, lookup,
+// update, status transitions and deletion.
+//
+// It depends on the outbound port [ports.OrderRepository] only and does not
+// know about concrete adapters, keeping it implementation-agnostic.
 type OrderService struct{
 	repo ports.OrderRepository
 }
 
+// NewOrderService wires the outbound port required by [OrderService].
+//
+// The repository is mandatory: passing nil yields a service that panics on
+// the first method call.
+func NewOrderService(repo ports.OrderRepository)*OrderService{
+	return &OrderService{repo:repo}
+}
+
+// CreateOrderPayload carries the raw input for [OrderService.CreateOrder].
+//
+// [CreateOrderPayload.Status] is validated against [domain.ToStatus] before
+// use. [CreateOrderPayload.Items] may be empty or nil; the resulting order is
+// still persisted.
 type CreateOrderPayload struct{
 	UserID uuid.UUID
 	Status string
 	TotalCents int64
 	Items []CreateOrderItemPayload
 }
+
+// CreateOrderItemPayload carries the raw input for a single item in
+// [CreateOrderPayload].
+//
+// [CreateOrderItemPayload.Quantity] and [CreateOrderItemPayload.UnitPriceCents]
+// are trusted as-is; callers are expected to validate them beforehand (for
+// example, rejecting negative quantities).
 type CreateOrderItemPayload struct{
 	ProductID uuid.UUID
 	ProductName string
@@ -26,6 +51,22 @@ type CreateOrderItemPayload struct{
 	Quantity int32
 	UnitPriceCents int64
 }
+
+// CreateOrder implements the order-creation use case.
+//
+// It validates [CreateOrderPayload.Status] through [domain.ToStatus],
+// generates a UUIDv7 for the order and for each item, stamps
+// [domain.Order.CreatedAt] with the current time, and persists the aggregate
+// through [ports.OrderRepository.CreateOrder].
+//
+// The returned [uuid.UUID] is the generated order ID; callers use it to build
+// location headers or immediate follow-up lookups.
+//
+// Returns [domain.ErrInvalidStatus] when the status string does not map to a
+// valid [domain.OrderStatus].
+//
+// Returns an error from the repository if the persistence fails (for example,
+// a foreign key violation when [CreateOrderPayload.UserID] does not exist).
 func (o *OrderService) CreateOrder(ctx context.Context,payload CreateOrderPayload)(uuid.UUID,error){
 	orderStatus,err:=domain.ToStatus(payload.Status)
 	if err!=nil{
@@ -56,4 +97,118 @@ func (o *OrderService) CreateOrder(ctx context.Context,payload CreateOrderPayloa
 		return uuid.Nil(),err
 	}
 	return orderID,nil
+}
+
+// GetOrderByID returns the [domain.Order] identified by id, including its
+// items.
+//
+// Returns [domain.ErrNotFound] when no order matches the given id.
+//
+// Returns other errors from the repository layer.
+func (o *OrderService) GetOrderByID(ctx context.Context,id uuid.UUID)(domain.Order,error){
+	order,err:=o.repo.GetOrderByID(ctx,id)
+	if err!=nil{
+		return domain.Order{},err
+	}
+	return order,nil
+}
+
+// GetOrderByUserID returns all orders owned by the given user.
+//
+// The returned slice is empty (never nil) when the user has no orders. A
+// non-existent user also yields an empty slice, not an error.
+//
+// Returns an error if the repository fails to load the orders.
+func (o *OrderService) GetOrderByUserID(ctx context.Context,id uuid.UUID)([]domain.Order,error){
+	orders,err:=o.repo.GetOrdersByUserID(ctx,id)
+	if err!=nil{
+		return nil,err
+	}
+	return orders,nil
+}
+
+// UpdateOrderPayload carries the input for [OrderService.UpdateOrder].
+//
+// Every field except [UpdateOrderPayload.ID] is optional: nil means "leave
+// unchanged". Non-nil pointers override the corresponding field in the
+// persisted order.
+type UpdateOrderPayload struct{
+	ID uuid.UUID
+	UserID *uuid.UUID
+	Status *string
+	TotalCents *int64
+}
+
+// UpdateOrder implements the partial-update use case for orders.
+//
+// Each field in [UpdateOrderPayload] is applied independently:
+//   - [UpdateOrderPayload.UserID] is applied when non-nil.
+//   - [UpdateOrderPayload.Status] is parsed with [domain.ToStatus] and applied
+//     when non-nil and non-empty; invalid strings yield [domain.ErrInvalidStatus].
+//   - [UpdateOrderPayload.TotalCents] is applied when non-nil.
+//
+// Fields with a nil pointer are not modified.
+//
+// [domain.Order.UpdatedAt] is always set to the current time, regardless of
+// whether any field changed.
+//
+// Returns domain validation errors from [domain.ToStatus], or errors from the
+// repository if the update
+func (o *OrderService) UpdateOrder(ctx context.Context, payload UpdateOrderPayload) error{
+	now:=time.Now()
+	order:=domain.Order{ID:payload.ID,UpdatedAt: &now}
+	if raw:=DerefOrZero(payload.UserID);raw!=uuid.Nil()  {
+			order.UserID = raw
+	}
+	if payload.Status != nil && *payload.Status != "" {
+		status, err := domain.ToStatus(*payload.Status)
+		if err != nil {
+			return err
+		}
+		order.Status = status
+	}
+	if payload.TotalCents != nil {
+		order.TotalCents = *payload.TotalCents
+	}
+	if err:=o.repo.UpdateOrder(ctx,order);err!=nil{
+		return err
+	}
+	return nil
+}
+
+// UpdateStatusOrder changes only the status of the order identified by
+// orderID, leaving all other fields untouched.
+//
+// This is the recommended entry point for state-machine transitions
+// (pending → paid, pending → cancelled, and so on).
+//
+// Returns [domain.ErrInvalidStatus] when orderStatus does not map to a valid
+// [domain.OrderStatus].
+//
+// Returns errors from the repository if the update fails.
+func (o *OrderService) UpdateStatusOrder(ctx context.Context,orderID uuid.UUID,orderStatus string) error{
+	status,err:=domain.ToStatus(orderStatus)
+	if err!=nil{
+		return err
+	}
+	if err:=o.repo.UpdateStatusOrder(ctx,orderID,status);err!=nil{
+		return err
+	}
+	return nil
+}
+
+// DeleteOrder removes the order identified by orderID, together with its
+// items (subject to the repository's cascade behavior).
+//
+// The operation is idempotent from the caller's point of view: deleting an
+// order that does not exist must not be reported as an error by the
+// repository.
+//
+// Returns errors from the repository if the deletion is refused (for example,
+// by a referential constraint).
+func (o *OrderService) DeleteOrder(ctx context.Context,orderID uuid.UUID) error{
+	if err:=o.repo.DeleteOrder(ctx,orderID);err!=nil{
+		return err
+	}
+	return nil
 }
