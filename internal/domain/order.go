@@ -23,9 +23,19 @@ const (
 	// StatusFailed marks an order whose payment was rejected.
 	StatusFailed
 )
-// ErrInvalidStatus is returned by [ToStatus] when the given string does not
-// match any valid [OrderStatus].
-var ErrInvalidStatus = errors.New("invalid status")
+var (
+	// ErrInvalidStatus is returned by [ToStatus] when the given string does not
+	// match any valid [OrderStatus].
+	ErrInvalidStatus = errors.New("invalid status")
+
+	// ErrOrderNotFound indicates that no order with the requested identifier
+	// exists.
+	ErrOrderNotFound = errors.New("order not found")
+
+	// ErrItemsNotFound indicates that no items were found for the requested
+	// order.
+	ErrItemsNotFound = errors.New("item not found")
+)
 
 type Order struct {
 	ID         uuid.UUID
