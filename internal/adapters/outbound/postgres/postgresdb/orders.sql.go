@@ -104,26 +104,26 @@ func (q *Queries) GetOrdersByUserID(ctx context.Context, userID uuid.UUID) ([]Or
 const updateOrder = `-- name: UpdateOrder :exec
 UPDATE orders
 SET
-    user_id = $1,
-    status = $2,
-    total_cents = $3,
+    user_id = COALESCE(NULLIF($1::uuid,'00000000-0000-0000-0000-000000000000'::uuid),user_id),
+    status = COALESCE(NULLIF($2,''),status),
+    total_cents = COALESCE($3::bigint,total_cents),
     updated_at = $4
 WHERE id = $5
 `
 
 type UpdateOrderParams struct {
-	UserID     uuid.UUID
-	Status     string
-	TotalCents int64
-	UpdatedAt  **time.Time
-	ID         uuid.UUID
+	Column1   uuid.UUID
+	Column2   interface{}
+	Column3   int64
+	UpdatedAt **time.Time
+	ID        uuid.UUID
 }
 
 func (q *Queries) UpdateOrder(ctx context.Context, arg UpdateOrderParams) error {
 	_, err := q.db.Exec(ctx, updateOrder,
-		arg.UserID,
-		arg.Status,
-		arg.TotalCents,
+		arg.Column1,
+		arg.Column2,
+		arg.Column3,
 		arg.UpdatedAt,
 		arg.ID,
 	)
