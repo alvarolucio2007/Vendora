@@ -1,3 +1,4 @@
+// Package argon2 implements password hashing with the Argon2id algorithm.
 package argon2
 
 import (
@@ -13,15 +14,23 @@ import (
 )
 
 const (
+	// SaltLength is the number of random bytes used for each password salt.
 	SaltLength = 16
 	format     = "$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s"
-	KeyLength  = 32
+	// KeyLength is the number of bytes in the derived password hash.
+	KeyLength = 32
 )
 
+// ErrInvalidHashFormat indicates that a stored Argon2 hash is malformed or
+// uses an unsupported format.
 var ErrInvalidHashFormat = errors.New("argon2: invalid hash format")
 
 var _ ports.Hasher = (*Argon2Hasher)(nil)
 
+// Argon2Hasher derives and verifies password hashes using Argon2id.
+//
+// Memory, Iterations, and Parallelism configure the Argon2id parameters.
+// KeyLength is set by [NewArgon2Hasher].
 type Argon2Hasher struct {
 	Memory      uint32
 	Iterations  uint32
@@ -29,7 +38,7 @@ type Argon2Hasher struct {
 	KeyLength   uint32
 }
 
-// NewArgon2Hasher builds a new argon2 hasher pointer.
+// NewArgon2Hasher creates an Argon2id hasher with the supplied parameters.
 //
 // Standard OWASP recommended values are:
 //   - memory: 64 * 1024 (64 MB)
@@ -62,30 +71,30 @@ func (a *Argon2Hasher) Hash(password string) (string, error) {
 	return fullHash, nil
 }
 
-// Check implements [ports.Hasher].
-// It compares a plaintext password with a hashed password, returning true if they match.
+// Check implements [ports.Hasher]. It compares a plaintext password with a
+// stored Argon2id hash and reports whether they match.
 //
-// Returns [ErrInvalidHashFormat] if the hash format is malformed, or a base64 decoding
-// error if the salt or hash cannot be decoded.
+// Returns [ErrInvalidHashFormat] if the hash format or parameters are invalid.
+// Returns a base64 decoding error if the salt or digest cannot be decoded.
 func (a *Argon2Hasher) Check(password string, hash string) (bool, error) {
 	parts := strings.Split(hash, "$")
 	if len(parts) != 6 {
 		return false, ErrInvalidHashFormat
 	}
-	if parts[0]!=""{
-		return false,ErrInvalidHashFormat
+	if parts[0] != "" {
+		return false, ErrInvalidHashFormat
 	}
-	if parts[1]!="argon2id"{
-		return false,ErrInvalidHashFormat
+	if parts[1] != "argon2id" {
+		return false, ErrInvalidHashFormat
 	}
 	if parts[2] != "v=19" {
 		return false, ErrInvalidHashFormat
 	}
 	if len(parts[4]) == 0 {
-		return false,ErrInvalidHashFormat
+		return false, ErrInvalidHashFormat
 	}
 	if len(parts[5]) == 0 {
-		return false,ErrInvalidHashFormat
+		return false, ErrInvalidHashFormat
 	}
 
 	var memory uint32
@@ -105,8 +114,8 @@ func (a *Argon2Hasher) Check(password string, hash string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if len(originalHash)==0{
-		return false,ErrInvalidHashFormat
+	if len(originalHash) == 0 {
+		return false, ErrInvalidHashFormat
 	}
 	computedHash := argon2.IDKey(
 		[]byte(password),

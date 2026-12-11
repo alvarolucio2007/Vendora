@@ -1,3 +1,5 @@
+// Package paseto implements the authentication port with local PASETO v4
+// tokens.
 package paseto
 
 import (
@@ -7,8 +9,10 @@ import (
 	"aidanwoods.dev/go-paseto"
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
 )
+
 var _ ports.Authenticator = (*PasetoAuthenticator)(nil)
 
+// PasetoAuthenticator creates and verifies PASETO v4 local tokens.
 type PasetoAuthenticator struct {
 	key paseto.V4SymmetricKey
 }
@@ -24,12 +28,12 @@ func NewPasetoAuthenticator(symmetricKey []byte) (*PasetoAuthenticator, error) {
 	return &PasetoAuthenticator{key: key}, nil
 }
 
-// CreateToken implements [ports.Authenticator].
-// CreateToken creates a secure PASETO V4 token for user authentication.
+// CreateToken implements [ports.Authenticator] by encrypting claims into a
+// PASETO v4 local token.
 //
-// Returns an error if the user_id cannot be set in the token payload.
-// Returns an error if UUID is somehow nil (00000000-0000-0000-0000-000000000000)
-// Returns [ErrInvalidUserID] if UserID is less than or equal to 0
+// Returns [ports.ErrInvalidID] if claims.ID is the zero UUID.
+// Returns [ports.ErrInvalidUserID] if claims.UserID is the zero UUID.
+// Returns an error if claims cannot be encoded into the token.
 func (p *PasetoAuthenticator) CreateToken(claims ports.Claims) (string, error) {
 	if a := uuid.Nil().Compare(claims.ID); a == 0 {
 		return "", ports.ErrInvalidID
@@ -49,11 +53,12 @@ func (p *PasetoAuthenticator) CreateToken(claims ports.Claims) (string, error) {
 	return token.V4Encrypt(p.key, nil), nil
 }
 
-// VerifyToken implements [ports.Authenticator].
-// VerifyToken verifies a secure PASETO V4 token for user authentication.
+// VerifyToken implements [ports.Authenticator] by decrypting and validating a
+// PASETO v4 local token before extracting its claims.
 //
-// Returns [ErrInvalidToken] if the token is expired, malformed, or has an invalid signature.
-// It may also return custom wrapping errors if the token payload is missing expected fields.
+// Returns [ports.ErrInvalidToken] if parsing, decryption, or token validation
+// fails. Returns a wrapped extraction error if a required claim is missing or
+// malformed.
 func (p *PasetoAuthenticator) VerifyToken(tokenString string) (ports.Claims, error) {
 	parser := paseto.NewParser()
 	parsedToken, err := parser.ParseV4Local(p.key, tokenString, nil)

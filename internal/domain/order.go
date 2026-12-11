@@ -23,6 +23,7 @@ const (
 	// StatusFailed marks an order whose payment was rejected.
 	StatusFailed
 )
+
 var (
 	// ErrInvalidStatus is returned by [ToStatus] when the given string does not
 	// match any valid [OrderStatus].
@@ -37,23 +38,27 @@ var (
 	ErrItemsNotFound = errors.New("item not found")
 )
 
+// Order represents a customer order and, when loaded individually, its items.
 type Order struct {
 	ID         uuid.UUID
 	UserID     uuid.UUID
 	Status     OrderStatus
 	TotalCents int64
-	Items []OrderItem
+	Items      []OrderItem
 	CreatedAt  time.Time
 	UpdatedAt  *time.Time
 }
-type OrderItem struct{
-	ID uuid.UUID
-	ProductID uuid.UUID
-	ProductName string
-	SKU string
-	Quantity int32
+
+// OrderItem represents a product snapshot within an [Order].
+type OrderItem struct {
+	ID             uuid.UUID
+	ProductID      uuid.UUID
+	ProductName    string
+	SKU            string
+	Quantity       int32
 	UnitPriceCents int64
 }
+
 // String returns the database representation of the status.
 //
 // For unknown values, returns "status(N)" for debugging purposes. Such values
@@ -72,21 +77,22 @@ func (s OrderStatus) String() string {
 		return fmt.Sprintf("status(%d)", int(s))
 	}
 }
+
 // ToStatus converts a database status string into an [OrderStatus].
 //
 // Returns [ErrInvalidStatus] if status is not one of "pending", "paid",
 // "cancelled" or "failed". On error, the returned [OrderStatus] is
 // [StatusFailed] and must not be used.
-func ToStatus(status string) (OrderStatus,error){
-	switch status{
-		case StatusPending.String():
-			return StatusPending,nil
-		case StatusPaid.String():
-			return StatusPaid,nil
-		case StatusCancelled.String():
-			return StatusCancelled,nil
-		case StatusFailed.String():
-			return StatusFailed,nil
+func ToStatus(status string) (OrderStatus, error) {
+	switch status {
+	case StatusPending.String():
+		return StatusPending, nil
+	case StatusPaid.String():
+		return StatusPaid, nil
+	case StatusCancelled.String():
+		return StatusCancelled, nil
+	case StatusFailed.String():
+		return StatusFailed, nil
 	}
-	return StatusFailed,ErrInvalidStatus
+	return StatusFailed, ErrInvalidStatus
 }

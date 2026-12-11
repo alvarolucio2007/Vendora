@@ -1,3 +1,5 @@
+// Package service contains Vendora's application use cases and coordinates
+// domain logic with outbound ports.
 package service
 
 import (
@@ -17,24 +19,26 @@ import (
 // Useful for normalizing optional pointer fields before passing values to
 // queries or APIs that use zero values (such as "", 0, false, or [uuid.Nil])
 // as sentinels to leave a field unchanged.
-func DerefOrZero[T any](ptr *T) T{
-	if ptr==nil{
+func DerefOrZero[T any](ptr *T) T {
+	if ptr == nil {
 		var null T
 		return null
 	}
 	return *ptr
 }
+
 // UserService orchestrates user-related use cases: registration, lookup,
 // update, deletion and authentication.
 //
 // It depends on outbound ports only ([ports.UserRepository],
 // [ports.Hasher], [ports.Authenticator]) and does not know about concrete
 // adapters, keeping it implementation-agnostic.
-type UserService struct{
-	repo ports.UserRepository
+type UserService struct {
+	repo   ports.UserRepository
 	hasher ports.Hasher
-	auth ports.Authenticator
+	auth   ports.Authenticator
 }
+
 // NewUserService wires the outbound ports required by [UserService] into a
 // ready-to-use instance.
 //
@@ -43,21 +47,22 @@ type UserService struct{
 // first method call that needs the missing port. Construction does not validate
 // the arguments ,validation is deferred to use time on purpose, so the
 // composition root can decide how to report misconfiguration.
-//
 func NewUserService(repo ports.UserRepository, hasher ports.Hasher, auth ports.Authenticator) *UserService {
 	return &UserService{repo: repo, hasher: hasher, auth: auth}
 }
+
 // CreateUserPayload carries the raw input for [UserService.CreateNewUser].
 //
 // [CreateUserPayload.CPF] and [CreateUserPayload.Email] are validated against
 // the domain rules before use. [CreateUserPayload.Password] is hashed with
 // [ports.Hasher] before persistence and is never stored in plain form.
-type CreateUserPayload struct{
-	Name string
-	CPF string
-	Email string
+type CreateUserPayload struct {
+	Name     string
+	CPF      string
+	Email    string
 	Password string
 }
+
 // CreateNewUser implements the user registration use case.
 //
 // It validates [CreateUserPayload.CPF] and [CreateUserPayload.Email] through
@@ -75,74 +80,80 @@ type CreateUserPayload struct{
 //
 // Can return an error if hashing fails or if the persistence layer rejects
 // the insert for any other reason.
-func (s *UserService) CreateNewUser(ctx context.Context, payload CreateUserPayload)error{
-	cpf,err:=domain.ParseCPF(payload.CPF)
-	if err!=nil{
+func (s *UserService) CreateNewUser(ctx context.Context, payload CreateUserPayload) error {
+	cpf, err := domain.ParseCPF(payload.CPF)
+	if err != nil {
 		return err
 	}
-	email,err:=domain.ParseEmail(payload.Email)
-	if err!=nil{
+	email, err := domain.ParseEmail(payload.Email)
+	if err != nil {
 		return err
 	}
-	user:=domain.User{
-		ID: uuid.NewV7(),
-		Name: payload.Name,
-		CPF:cpf,
-		Email: email,
+	user := domain.User{
+		ID:        uuid.NewV7(),
+		Name:      payload.Name,
+		CPF:       cpf,
+		Email:     email,
 		CreatedAt: time.Now(),
 	}
-	hash,err:=s.hasher.Hash(payload.Password)
-	if err!=nil{
+	hash, err := s.hasher.Hash(payload.Password)
+	if err != nil {
 		return err
 	}
-	user.PasswordHash=[]byte(hash)
-	if err:=s.repo.Create(ctx,user);err!=nil{
+	user.PasswordHash = []byte(hash)
+	if err := s.repo.Create(ctx, user); err != nil {
 		return err
 	}
 	return nil
 }
 
-func (s *UserService) GetByEmail(ctx context.Context,email string)(domain.User,error){
-	verifiedEmail,err:=domain.ParseEmail(email)
-	if err!=nil{
-		return domain.User{},err
+// GetByEmail validates and normalizes email before looking up the user.
+//
+// Returns domain validation errors from [domain.ParseEmail] or errors from
+// the repository if the user cannot be loaded.
+func (s *UserService) GetByEmail(ctx context.Context, email string) (domain.User, error) {
+	verifiedEmail, err := domain.ParseEmail(email)
+	if err != nil {
+		return domain.User{}, err
 	}
-	user,err:=s.repo.GetByEmail(ctx,verifiedEmail.String())
-	if err!=nil{
-		return domain.User{},err
+	user, err := s.repo.GetByEmail(ctx, verifiedEmail.String())
+	if err != nil {
+		return domain.User{}, err
 	}
-	return user,nil
+	return user, nil
 }
+
 // GetByID returns the [domain.User] identified by id.
 //
 // Can return [domain.ErrNotFound] when no user matches the given id.
 //
 // Can return other errors from the repository layer.
-func (s *UserService) GetByID(ctx context.Context,id uuid.UUID)(domain.User,error){
-	user,err:=s.repo.GetByID(ctx,id)
+func (s *UserService) GetByID(ctx context.Context, id uuid.UUID) (domain.User, error) {
+	user, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return domain.User{}, err
 	}
-	return user,nil
+	return user, nil
 }
+
 // UpdateUserPayload carries the input for [UserService.UpdateUser].
 //
 // Every field except [UpdateUserPayload.ID] is optional: nil means "leave
-// unchanged". A non-nil pointer with a non-empty value triggers validation
-// and an update of that field. Pointers to the empty string are treated as
-// "leave unchanged".
-type UpdateUserPayload struct{
-	ID uuid.UUID
-	Name *string
-	CPF *string
-	Email *string
+// unchanged". A pointer to an empty string also leaves that field unchanged.
+// Non-empty CPF and email values are validated, and non-empty passwords are
+// hashed, before the update is sent to the repository.
+type UpdateUserPayload struct {
+	ID       uuid.UUID
+	Name     *string
+	CPF      *string
+	Email    *string
 	Password *string
 }
+
 // UpdateUser implements the partial-update use case for users.
 //
 // Each field in [UpdateUserPayload] is applied independently:
-//   - [UpdateUserPayload.Name] is applied when non-nil and non-empty after
-//     normalization.
+//   - [UpdateUserPayload.Name] is applied when non-nil and non-empty.
 //   - [UpdateUserPayload.CPF] is parsed with [domain.ParseCPF] and applied
 //     when non-empty.
 //   - [UpdateUserPayload.Email] is parsed with [domain.ParseEmail] and
@@ -162,39 +173,40 @@ type UpdateUserPayload struct{
 //
 // Can return an error if hashing fails or if the persistence layer rejects
 // the update for any other reason.
-func (s *UserService) UpdateUser(ctx context.Context,payload UpdateUserPayload)error{
-	now:=time.Now()
-	user:=domain.User{ID: payload.ID,UpdatedAt: &now}
-	if normalizedName:=DerefOrZero(payload.Name);normalizedName!=""{
-		user.Name=normalizedName
+func (s *UserService) UpdateUser(ctx context.Context, payload UpdateUserPayload) error {
+	now := time.Now()
+	user := domain.User{ID: payload.ID, UpdatedAt: &now}
+	if normalizedName := DerefOrZero(payload.Name); normalizedName != "" {
+		user.Name = normalizedName
 	}
 
 	if raw := DerefOrZero(payload.CPF); raw != "" {
-	    normalizedCPF, err := domain.ParseCPF(raw)
-	    if err != nil {
-	        return err
-    	}
-	    user.CPF = normalizedCPF
-	}
-	if raw := DerefOrZero(payload.Email); raw != "" {
-	    normalizedEmail, err := domain.ParseEmail(raw)
-	    if err != nil {
-	        return err
-	    }
-	    user.Email = normalizedEmail
-	}
-	if normalizedPassword:=DerefOrZero(payload.Password);normalizedPassword!=""{
-		passHash,err:=s.hasher.Hash(normalizedPassword)
-		if err!=nil{
+		normalizedCPF, err := domain.ParseCPF(raw)
+		if err != nil {
 			return err
 		}
-		user.PasswordHash=[]byte(passHash)
+		user.CPF = normalizedCPF
 	}
-	if err:=s.repo.Update(ctx,user);err!=nil{
+	if raw := DerefOrZero(payload.Email); raw != "" {
+		normalizedEmail, err := domain.ParseEmail(raw)
+		if err != nil {
+			return err
+		}
+		user.Email = normalizedEmail
+	}
+	if normalizedPassword := DerefOrZero(payload.Password); normalizedPassword != "" {
+		passHash, err := s.hasher.Hash(normalizedPassword)
+		if err != nil {
+			return err
+		}
+		user.PasswordHash = []byte(passHash)
+	}
+	if err := s.repo.Update(ctx, user); err != nil {
 		return err
 	}
 	return nil
 }
+
 // DeleteUser removes the user identified by id.
 //
 // The operation is idempotent: deleting a user that does not exist must not
@@ -203,12 +215,13 @@ func (s *UserService) UpdateUser(ctx context.Context,payload UpdateUserPayload)e
 // Returns an error if the repository refuses the deletion (for example
 // because of a referential constraint such as existing orders) or for any
 // other persistence-layer reason.
-func (s *UserService) DeleteUser(ctx context.Context,id uuid.UUID)error{
-	if err:=s.repo.Delete(ctx,id);err!=nil{
+func (s *UserService) DeleteUser(ctx context.Context, id uuid.UUID) error {
+	if err := s.repo.Delete(ctx, id); err != nil {
 		return err
 	}
 	return nil
 }
+
 // VerifyUser implements the authentication flow.
 //
 // It loads the user through [ports.UserRepository.GetByEmail], verifies the
@@ -226,32 +239,32 @@ func (s *UserService) DeleteUser(ctx context.Context,id uuid.UUID)error{
 // Returns an error if password checking fails, if claim construction fails,
 // or if token generation fails. These errors are not masked because they
 // indicate an infrastructure problem, not an invalid credential.
-func (s *UserService) VerifyUser(ctx context.Context,email,password string)(string,error){
-	parsedEmail,err:=domain.ParseEmail(email)
-	if err!=nil{
-		return "",err
-	}
-	user,err:=s.repo.GetByEmail(ctx,parsedEmail.String())
+func (s *UserService) VerifyUser(ctx context.Context, email, password string) (string, error) {
+	parsedEmail, err := domain.ParseEmail(email)
 	if err != nil {
-			if errors.Is(err, domain.ErrNotFound) {
-				return "", domain.ErrInvalidCredentials
-			}
-			return "", err
-		}
-		isSame, err := s.hasher.Check(password, string(user.PasswordHash))
-		if err != nil {
-			return "", fmt.Errorf("service: check password: %w", err)
-		}
-		if !isSame {
+		return "", err
+	}
+	user, err := s.repo.GetByEmail(ctx, parsedEmail.String())
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
 			return "", domain.ErrInvalidCredentials
 		}
-		claims, err := ports.NewClaims(email, user.ID, 24*time.Hour)
-		if err != nil {
-			return "", fmt.Errorf("service: create claims: %w", err)
-		}
-		token, err := s.auth.CreateToken(claims)
-		if err != nil {
-			return "", fmt.Errorf("service: create token: %w", err)
-		}
-		return token, nil
+		return "", err
+	}
+	isSame, err := s.hasher.Check(password, string(user.PasswordHash))
+	if err != nil {
+		return "", fmt.Errorf("service: check password: %w", err)
+	}
+	if !isSame {
+		return "", domain.ErrInvalidCredentials
+	}
+	claims, err := ports.NewClaims(email, user.ID, 24*time.Hour)
+	if err != nil {
+		return "", fmt.Errorf("service: create claims: %w", err)
+	}
+	token, err := s.auth.CreateToken(claims)
+	if err != nil {
+		return "", fmt.Errorf("service: create token: %w", err)
+	}
+	return token, nil
 }
