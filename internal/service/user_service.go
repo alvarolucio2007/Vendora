@@ -101,29 +101,35 @@ func (s *UserService) CreateNewUser(ctx context.Context, payload CreateUserPaylo
 	}
 	return nil
 }
+type UserResponse struct{
+	ID uuid.UUID
+	Name string
+	CPF string
+	Email string
+}
 
-func (s *UserService) GetByEmail(ctx context.Context,email string)(domain.User,error){
+func (s *UserService) GetByEmail(ctx context.Context,email string)(UserResponse,error){
 	verifiedEmail,err:=domain.ParseEmail(email)
 	if err!=nil{
-		return domain.User{},err
+		return UserResponse{},err
 	}
 	user,err:=s.repo.GetByEmail(ctx,verifiedEmail.String())
 	if err!=nil{
-		return domain.User{},err
+		return UserResponse{},err
 	}
-	return user,nil
+	return UserResponse{ID:user.ID,Name: user.Name,CPF: user.CPF.String(),Email: user.Email.String()},nil
 }
 // GetByID returns the [domain.User] identified by id.
 //
 // Can return [domain.ErrNotFound] when no user matches the given id.
 //
 // Can return other errors from the repository layer.
-func (s *UserService) GetByID(ctx context.Context,id uuid.UUID)(domain.User,error){
+func (s *UserService) GetByID(ctx context.Context,id uuid.UUID)(UserResponse,error){
 	user,err:=s.repo.GetByID(ctx,id)
 	if err != nil {
-		return domain.User{}, err
+		return UserResponse{}, err
 	}
-	return user,nil
+	return UserResponse{ID:user.ID,Name: user.Name,CPF:user.CPF.String(),Email: user.Email.String()},nil
 }
 // UpdateUserPayload carries the input for [UserService.UpdateUser].
 //
