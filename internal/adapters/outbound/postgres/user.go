@@ -1,3 +1,5 @@
+// Package postgres provides PostgreSQL implementations of Vendora's
+// outbound repository interfaces.
 package postgres
 
 import (
@@ -18,11 +20,14 @@ import (
 
 var _ ports.UserRepository = (*UserRepo)(nil)
 
+// UserRepo implements [ports.UserRepository] using a PostgreSQL connection
+// pool.
 type UserRepo struct {
 	pool    *pgxpool.Pool
 	queries *postgresdb.Queries
 }
 
+// NewUserRepo creates a user repository backed by pool.
 func NewUserRepo(pool *pgxpool.Pool) *UserRepo {
 	return &UserRepo{
 		pool:    pool,
@@ -32,24 +37,21 @@ func NewUserRepo(pool *pgxpool.Pool) *UserRepo {
 
 // Create implements [ports.UserRepository].
 //
-// Create inserts a user into the DB.
-// The only parameters [domain.User] needs are:
+// Create inserts a user into PostgreSQL. It requires the user ID, name, CPF,
+// email, password hash, and creation time:
 //   - [domain.User.Name]
 //   - [domain.User.CPF]
 //   - [domain.User.Email]
 //   - [domain.User.PasswordHash]
 //
-// and the same user is seeded with the corresponding [domain.User.ID] and [domain.User.CreatedAt].
+// The repository rejects names containing only whitespace with
+// [domain.ErrInvalidName].
 //
-// Can return specific [domain.ErrEmailAlreadyExists].
-//
-// Can return specific [domain.ErrCPFAlreadyExists].
-//
-// Can return other DB errors.
+// Returns database errors, including uniqueness violations for email and CPF.
 func (u *UserRepo) Create(ctx context.Context, user domain.User) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
-	if strings.TrimSpace(user.Name)==""{
+	if strings.TrimSpace(user.Name) == "" {
 		return domain.ErrInvalidName
 	}
 	params := postgresdb.CreateUserParams{
@@ -68,9 +70,9 @@ func (u *UserRepo) Create(ctx context.Context, user domain.User) error {
 
 // Delete implements [ports.UserRepository].
 //
-// Delete removes the user identified by userID from the DB.
+// Delete removes the user identified by userID from PostgreSQL.
 //
-// Returns DB errors if the query fails.
+// Returns an error if the database query fails.
 func (u *UserRepo) Delete(ctx context.Context, userID uuid.UUID) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
@@ -82,16 +84,18 @@ func (u *UserRepo) Delete(ctx context.Context, userID uuid.UUID) error {
 
 // GetByEmail implements [ports.UserRepository].
 //
-// GetByEmail fetches a user by email from the DB and maps it to [domain.User].
+// GetByEmail fetches a user by its exact email value and maps it to
+// [domain.User].
 //
-// Returns an error if the user is not found or if the query fails.
+// Returns [domain.ErrNotFound] if no user matches email, or a database error
+// if the query fails.
 func (u *UserRepo) GetByEmail(ctx context.Context, email string) (domain.User, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
 	pgUser, err := u.queries.GetUserByEmail(ctx, email)
 	if err != nil {
-		if errors.Is(err,pgx.ErrNoRows){
-			return domain.User{},domain.ErrNotFound
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.User{}, domain.ErrNotFound
 		}
 		return domain.User{}, err
 	}
@@ -107,16 +111,17 @@ func (u *UserRepo) GetByEmail(ctx context.Context, email string) (domain.User, e
 		Email:        domain.Email(pgUser.Email),
 		PasswordHash: pgUser.PasswordHash,
 		CreatedAt:    pgUser.CreatedAt.Time,
-		UpdatedAt: 	  updatedAt,
+		UpdatedAt:    updatedAt,
 	}
 	return user, nil
 }
 
 // GetByID implements [ports.UserRepository].
 //
-// GetByID fetches a user by userID from the DB and maps it to [domain.User].
+// GetByID fetches a user by userID from PostgreSQL and maps it to
+// [domain.User].
 //
-// Returns an error if the user is not found or if the query fails.
+// Returns an error if no user matches userID or if the query fails.
 func (u *UserRepo) GetByID(ctx context.Context, userID uuid.UUID) (domain.User, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
@@ -135,27 +140,30 @@ func (u *UserRepo) GetByID(ctx context.Context, userID uuid.UUID) (domain.User, 
 		Email:        domain.Email(pgUser.Email),
 		PasswordHash: pgUser.PasswordHash,
 		CreatedAt:    pgUser.CreatedAt.Time,
-		UpdatedAt: updatedAt,
+		UpdatedAt:    updatedAt,
 	}
 	return user, nil
 }
 
 // Update implements [ports.UserRepository].
 //
-// Update updates an existing user record in the DB using the fields of [domain.User].
+// Update partially updates the user identified by [domain.User.ID] using the
+// supplied [domain.User] fields. Empty values are interpreted by the SQL
+// query as fields to leave unchanged.
 //
-// Returns DB errors if the query fails.
+// Returns [domain.ErrInvalidName] for a whitespace-only name, or an error if
+// the database query fails.
 func (u *UserRepo) Update(ctx context.Context, user domain.User) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
-	if len(user.Name)>0 && strings.TrimSpace(user.Name)==""{ //preventing whitespace-only (len>0 and when trimmed, is empty = just whitespace)
+	if len(user.Name) > 0 && strings.TrimSpace(user.Name) == "" { //preventing whitespace-only (len>0 and when trimmed, is empty = just whitespace)
 		return domain.ErrInvalidName
 	}
 	if err := u.queries.UpdateUser(ctx, postgresdb.UpdateUserParams{
 		ID:           user.ID,
-		Column1:         user.Name, //for some reason sqlc compiles this to Column1. check users.sql
-		Column2:          pgtype.Text{String: user.CPF.String(), Valid: true},
-		Column3:        user.Email.String(),
+		Column1:      user.Name, //for some reason sqlc compiles this to Column1. check users.sql
+		Column2:      pgtype.Text{String: user.CPF.String(), Valid: true},
+		Column3:      user.Email.String(),
 		PasswordHash: user.PasswordHash,
 		UpdatedAt:    &user.UpdatedAt,
 	}); err != nil {

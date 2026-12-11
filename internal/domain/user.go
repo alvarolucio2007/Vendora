@@ -1,3 +1,5 @@
+// Package domain contains Vendora's core entities, value objects, sentinels,
+// and validation rules.
 package domain
 
 import (

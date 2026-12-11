@@ -18,14 +18,17 @@ import (
 
 var _ ports.OrderRepository = (*OrderRepo)(nil)
 
+// OrderRepo implements [ports.OrderRepository] using a PostgreSQL connection
+// pool.
 type OrderRepo struct {
 	pool    *pgxpool.Pool
 	queries *postgresdb.Queries
 }
-// NewOrderRepo returns a [ports.OrderRepository] backed by the given PostgreSQL pool.
-func NewOrderRepo(pool *pgxpool.Pool)*OrderRepo{
+
+// NewOrderRepo creates an order repository backed by pool.
+func NewOrderRepo(pool *pgxpool.Pool) *OrderRepo {
 	return &OrderRepo{
-		pool:pool,
+		pool:    pool,
 		queries: postgresdb.New(pool),
 	}
 }
@@ -55,9 +58,9 @@ func (o *OrderRepo) CreateOrder(ctx context.Context, order domain.Order) error {
 	if err != nil {
 		return err
 	}
-	defer func(){
-		if err:=tx.Rollback(ctx);err!=nil{
-			log.Printf("error while rolling back: %v",err)
+	defer func() {
+		if err := tx.Rollback(ctx); err != nil {
+			log.Printf("error while rolling back: %v", err)
 		}
 	}()
 
@@ -105,7 +108,7 @@ func (o *OrderRepo) CreateOrder(ctx context.Context, order domain.Order) error {
 func (o *OrderRepo) DeleteOrder(ctx context.Context, orderID uuid.UUID) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
-	if err:=o.queries.DeleteOrder(ctx,orderID);err!=nil{
+	if err := o.queries.DeleteOrder(ctx, orderID); err != nil {
 		return err
 	}
 	return nil
@@ -129,16 +132,16 @@ func (o *OrderRepo) GetOrderByID(ctx context.Context, orderID uuid.UUID) (domain
 
 	pgOrder, err := o.queries.GetOrderByID(ctx, orderID)
 	if err != nil {
-		if errors.Is(err,pgx.ErrNoRows){
-			return domain.Order{},domain.ErrOrderNotFound
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Order{}, domain.ErrOrderNotFound
 		}
 		return domain.Order{}, err
 	}
 
 	pgItems, err := o.queries.GetOrderItemsByOrderID(ctx, orderID)
 	if err != nil {
-		if errors.Is(err,pgx.ErrNoRows){
-			return domain.Order{},domain.ErrItemsNotFound
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Order{}, domain.ErrItemsNotFound
 		}
 		return domain.Order{}, err
 	}
@@ -161,8 +164,8 @@ func (o *OrderRepo) GetOrderByID(ctx context.Context, orderID uuid.UUID) (domain
 	}
 
 	status, err := domain.ToStatus(pgOrder.Status)
-	if err!=nil{
-		return domain.Order{},err
+	if err != nil {
+		return domain.Order{}, err
 	}
 
 	return domain.Order{
@@ -185,42 +188,40 @@ func (o *OrderRepo) GetOrderByID(ctx context.Context, orderID uuid.UUID) (domain
 // Returns an empty (non-nil) slice if the user has no orders. A non-existent
 // user yields an empty slice, not an error.
 //
-// Can return [domain.ErrOrderNotFound] if the query returns no rows (this is
-// unusual since it is a list query, but mapped for consistency).
 // Can return [domain.ErrInvalidStatus] if any stored status is unknown.
 //
 // Returns other DB errors if the query fails.
 func (o *OrderRepo) GetOrdersByUserID(ctx context.Context, userID uuid.UUID) ([]domain.Order, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
-	pgOrders,err:=o.queries.GetOrdersByUserID(ctx,userID)
-	if err!=nil{
-		if errors.Is(err,pgx.ErrNoRows){
-			return nil,domain.ErrOrderNotFound
+	pgOrders, err := o.queries.GetOrdersByUserID(ctx, userID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrOrderNotFound
 		}
-		return nil,err
+		return nil, err
 	}
-	orders:=make([]domain.Order,0,len(pgOrders))
-	for _,pgOrder:=range pgOrders{
-		status,err:=domain.ToStatus(pgOrder.Status)
-		if err!=nil{
-			return nil,err
+	orders := make([]domain.Order, 0, len(pgOrders))
+	for _, pgOrder := range pgOrders {
+		status, err := domain.ToStatus(pgOrder.Status)
+		if err != nil {
+			return nil, err
 		}
 		var updatedAt *time.Time
-			if pgOrder.UpdatedAt != nil {
-				updatedAt = *pgOrder.UpdatedAt
-			}
-		order:=domain.Order{
-			ID:pgOrder.ID,
-			UserID: pgOrder.UserID,
-			Status: status,
+		if pgOrder.UpdatedAt != nil {
+			updatedAt = *pgOrder.UpdatedAt
+		}
+		order := domain.Order{
+			ID:         pgOrder.ID,
+			UserID:     pgOrder.UserID,
+			Status:     status,
 			TotalCents: pgOrder.TotalCents,
-			CreatedAt: pgOrder.CreatedAt.Time,
-			UpdatedAt: updatedAt,
+			CreatedAt:  pgOrder.CreatedAt.Time,
+			UpdatedAt:  updatedAt,
 		}
 		orders = append(orders, order)
 	}
-	return orders,nil
+	return orders, nil
 }
 
 // UpdateOrder implements [ports.OrderRepository].
@@ -230,12 +231,10 @@ func (o *OrderRepo) GetOrdersByUserID(ctx context.Context, userID uuid.UUID) ([]
 // not touched by this method; use [OrderRepo.CreateOrder] to persist items on
 // creation.
 //
-// The underlying SQL uses COALESCE-based partial updates: passing a zero-value
-// field (such as uuid.Nil() for [domain.Order.UserID], an empty string for
-// [domain.Order.Status], or 0 for [domain.Order.TotalCents]) signals "leave
-// unchanged" at the database level. Because of this, it is not possible to
-// clear a nullable column to NULL through this method; the adapter SQL would
-// need to be adjusted to support that distinction.
+// The underlying SQL uses zero values as "leave unchanged" sentinels for the
+// user ID, status string, and total. Note that [domain.OrderStatus.String]
+// maps its zero value to "pending", so callers should use
+// [OrderRepo.UpdateStatusOrder] when explicitly changing an order's status.
 //
 // [domain.Order.UpdatedAt] is always written to the updated_at column.
 //
