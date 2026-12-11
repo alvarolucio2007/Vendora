@@ -159,6 +159,9 @@ func (u *UserRepo) Update(ctx context.Context, user domain.User) error {
 		PasswordHash: user.PasswordHash,
 		UpdatedAt:    &user.UpdatedAt,
 	}); err != nil {
+		if errors.Is(err,pgx.ErrNoRows){
+			return domain.ErrNotFound
+		}
 		return err
 	}
 	return nil
