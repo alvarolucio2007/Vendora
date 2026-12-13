@@ -507,6 +507,48 @@ func (response DeleteUser204Response) VisitDeleteUserResponse(w http.ResponseWri
 	return nil
 }
 
+type DeleteUser400JSONResponse ErrorResponse
+
+func (response DeleteUser400JSONResponse) VisitDeleteUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteUser404JSONResponse ErrorResponse
+
+func (response DeleteUser404JSONResponse) VisitDeleteUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteUser500JSONResponse ErrorResponse
+
+func (response DeleteUser500JSONResponse) VisitDeleteUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetUserByIDRequestObject struct {
 	Id string `json:"id"`
 }
@@ -835,17 +877,17 @@ func (sh *strictHandler) EditUser(w http.ResponseWriter, r *http.Request, id str
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"7Fbfb9MwEP5XooPHqElhSJA3thVUCSG0abxMezDxtfWU2N75Mqiq/O/IdtctTRiglQ7Bnpqe7+fn7zt5",
-	"BaWprdGo2UGxAlcusBbh84hQMJ45pBO8atCxN1oyFokVBpfSzvxPLb59QD3nBRTjcQq10nf/8tIiFOCY",
-	"lJ5DmwLWQlU+bmaoFgzF2jLgqkWN3rN3YIVzXw3JTpqNsdPD617eNgXCq0YRSijOY5F008SdLH6+i024",
-	"+XKJJfvqEyJDJ+is0Q77sKA/Hmh7q250G8p/ZuW/C31/Wof3gPnAQXsnSg6afzDu1pUpCWvXSI6bQv1L",
-	"9JFKz0zIqbjyZ59RS0MieftpCilcIzllNBSQj/LR2DdhLGphFRTwcpSP8kBGXgQYMtHwIiOcK8cYyGVN",
-	"5IUHS7AyeiqhgJO1hwcVYvPo+NDIZQDTaEYdwoS1lSpDYHbpjL5Vv/96TjiDAp5lt+shi6cu6y+GtosT",
-	"U4PBEO809P8iH/9WA9v30KYg0ZWkLEfQfP0ktiI9dgd5vrMJu/oeKH4oZLIZ3td+s7/aR0bPKhWl82qf",
-	"Q081I2lRJadI10hJCPCObQpZ45CyIIZsFX5aX2+OAxR9j+wvb+K9JpulS6JGRnJQnK9A6bBTeHEjt9tF",
-	"1aVZeg9lLnoU3B1YnZ01gNVpU5bo3OMT82B/tT8aTt6ZRsu/kJkrJQMhJVbI2OfkcbCvl+bPyajkA5l4",
-	"EJu5O0RsQSYuUmfWVNUyDnufig6X0+P9tPwknv9MPCnYZoB4E6n4jwpl9y+W/nv6l14sAyKNmbZF+sTT",
-	"R13ybft9AA==",
+	"7FdRb9MwEP4r0cFj1KQwJMgb2wqqhBDaNF6mPZj42npKbO98GVRV/juy3XVLEwZoo0zQp2T23X13nz9/",
+	"S1dQmtoajZodFCtw5QJrEV6PCAXjmUM6wasGHftFS8YiscIQUtqZf9Ti2wfUc15AMR6nUCt9909eWoQC",
+	"HJPSc2hTwFqoyufNDNWCoVivDIRqUaOP7G1Y4dxXQ7JTZrPY6eF1r26bAuFVowglFOcRJN00caeKn+9i",
+	"k26+XGLJHn1CZOgEnTXaYZ8W9NsDbW/hxrCh+mdW/rvU96d1eA+ZDxy0t6Pk4PIPxt06MiVhHRrFcQPU",
+	"P0SfqfTMhJqKK7/3GbU0JJK3n6aQwjWSU0ZDAfkoH419E8aiFlZBAS9H+SgPYuRFoCETDS8ywrlyjEFc",
+	"1kRdeLIEK6OnEgo4WUd4UiE2j44PjVwGMo1m1CFNWFupMiRml87o29vv354TzqCAZ9mtPWRx12V9Y2i7",
+	"PDE1GBbimYb+X+Tj32pg+xzaFCS6kpTlSJrHT2Ir0nN3kOePNmH3fg+AHwqZbIb32G92h31k9KxS8eq8",
+	"2uXQU81IWlTJKdI1UhISfGCbQtY4pCxchmwVHq3Hm+OARN8j+8Ob+KjJxnRJ1MhIDorzFSgdPIUXN9ft",
+	"1qi6MkvvkcxFT4KPR1bHswa4Om3KEp37+8I82B32R8PJO9No+QSVuVIyCFJihYx9TR6H9bVp/lyMSj5Q",
+	"iQexmbtDxBZk4qJ0Zk1VLff62QnytmzSe43rcDk93o1K9n71n/lVCrYZEN5EKv6j3vT4H4n9nzC/9JE4",
+	"4Iux0t4Xn9T/1bb9PgA=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
