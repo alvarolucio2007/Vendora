@@ -46,7 +46,7 @@ type UpdateUserRequest struct {
 type UserResponse struct {
 	Cpf   string `json:"cpf"`
 	Email string `json:"email"`
-	Id    int64  `json:"id"`
+	Id    string `json:"id"`
 	Name  string `json:"name"`
 }
 
@@ -835,17 +835,17 @@ func (sh *strictHandler) EditUser(w http.ResponseWriter, r *http.Request, id str
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"7Fbfb9MwEP5XqoPHqEmhIMgb2wqqhBDaNF6mPZj42npKbO98GVRV/ndku2uXJiqgjQ7Bnpra9+O77747",
-	"eQWFqazRqNlBvgJXLLAS4fOYUDCeO6RTvK7RsT+0ZCwSKwwmhZ35n0p8/4h6zgvIR6MEKqXv/uWlRcjB",
-	"MSk9hyYBrIQqvd/MUCUY8vVJj6kWFXrLzoUVzn0zJFthNoctDG86cZsECK9rRSghv4hJkg2IO1F8fZcb",
-	"d/P1Cgv22SdEhk7RWaMddmlBf90DeydvNOuLf27lv0t9t1qHe8i8Z6GdG9UGrjS/Hm/rV5pxjrSHgJ0m",
-	"Kglr0yiX29TdtnpPpWcmxFRc+rsvqKUhMXj3eQoJ3CA5ZTTkkA2z4ciDMBa1sApyeDnMhlmQJy8CMamo",
-	"eZESzpVjDHKzJirF0ydYGT2VkMPp2sLTDBE8Oj4ychnoNZpRBzdhbamK4JheOaO3+8B/PSecQQ7P0u3C",
-	"SOOtS7uromnzxFRjOIhdDvhfZKPfArDbhyYBia4gZTmS5vMPIhTpuRtn2YNV2J74nuRHQg42xfvcbw+X",
-	"+9joWaniML06ZNFTzUhalIMzpBukQXDwhk0Cae2Q0jAM6Sr8ND7fHHsk+gHZN2/irSabNUyiQkZykF+s",
-	"QOmwZXhxO27b1dWWWbJHMpcdCT4cWa0t1sPVWV0U6NzjC3N8uNyfDA/em1rLv1CZKyWDICWWyNjV5Ek4",
-	"Xy/Nn4tRyXsqcRzB3C0iQpADF6Uzq8tyGYvdN0VHy+nJYSA/Dc9/NjwJ2LpHeBOp+I8OysO/WLov7F96",
-	"sfQMaYy0O6RPOn3UJd80PwYA",
+	"7Fbfb9MwEP5XooPHqElhSJA3thVUCSG0abxMezDxtfWU2N75Mqiq/O/IdtctTRiglQ7Bnpqe7+fn7zt5",
+	"BaWprdGo2UGxAlcusBbh84hQMJ45pBO8atCxN1oyFokVBpfSzvxPLb59QD3nBRTjcQq10nf/8tIiFOCY",
+	"lJ5DmwLWQlU+bmaoFgzF2jLgqkWN3rN3YIVzXw3JTpqNsdPD617eNgXCq0YRSijOY5F008SdLH6+i024",
+	"+XKJJfvqEyJDJ+is0Q77sKA/Hmh7q250G8p/ZuW/C31/Wof3gPnAQXsnSg6afzDu1pUpCWvXSI6bQv1L",
+	"9JFKz0zIqbjyZ59RS0MieftpCilcIzllNBSQj/LR2DdhLGphFRTwcpSP8kBGXgQYMtHwIiOcK8cYyGVN",
+	"5IUHS7AyeiqhgJO1hwcVYvPo+NDIZQDTaEYdwoS1lSpDYHbpjL5Vv/96TjiDAp5lt+shi6cu6y+GtosT",
+	"U4PBEO809P8iH/9WA9v30KYg0ZWkLEfQfP0ktiI9dgd5vrMJu/oeKH4oZLIZ3td+s7/aR0bPKhWl82qf",
+	"Q081I2lRJadI10hJCPCObQpZ45CyIIZsFX5aX2+OAxR9j+wvb+K9JpulS6JGRnJQnK9A6bBTeHEjt9tF",
+	"1aVZeg9lLnoU3B1YnZ01gNVpU5bo3OMT82B/tT8aTt6ZRsu/kJkrJQMhJVbI2OfkcbCvl+bPyajkA5l4",
+	"EJu5O0RsQSYuUmfWVNUyDnufig6X0+P9tPwknv9MPCnYZoB4E6n4jwpl9y+W/nv6l14sAyKNmbZF+sTT",
+	"R13ybft9AA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
