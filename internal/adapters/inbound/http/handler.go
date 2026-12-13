@@ -38,7 +38,8 @@ func (s *ServerHandler) EditUser(ctx context.Context, request EditUserRequestObj
 	payload:=service.UpdateUserPayload{
 		ID:userIDUUID,
 		Name: request.Body.Name,
-		CPF: request.Body.Password,
+		CPF: request.Body.Cpf,
+		Email: (*string)(request.Body.Email),
 		Password: request.Body.Password,
 	}
 	if err:=s.userService.UpdateUser(ctx,payload);err!=nil{
@@ -62,10 +63,23 @@ func (s *ServerHandler) GetUserByID(ctx context.Context, request GetUserByIDRequ
 
 // GetUserEmailEmail implements [StrictServerInterface].
 func (s *ServerHandler) GetUserEmailEmail(ctx context.Context, request GetUserEmailEmailRequestObject) (GetUserEmailEmailResponseObject, error) {
-	panic("unimplemented")
+	user,err:=s.userService.GetByEmail(ctx,request.Email)
+	if err!=nil{
+		return nil,err
+	}
+	return GetUserEmailEmail200JSONResponse{Id: user.ID.String(),Email: user.Email,Cpf: user.CPF,Name: user.Name},nil
 }
 
 // RegisterUser implements [StrictServerInterface].
 func (s *ServerHandler) RegisterUser(ctx context.Context, request RegisterUserRequestObject) (RegisterUserResponseObject, error) {
-	panic("unimplemented")
+	payload:=service.CreateUserPayload{
+		Name: request.Body.Name,
+		Email: string(request.Body.Email),
+		CPF: request.Body.Cpf,
+		Password: request.Body.Password,
+	}
+	if err:=s.userService.CreateNewUser(ctx,payload);err!=nil{
+		return nil,err
+	}
+	return RegisterUser201JSONResponse("created"),nil
 }
