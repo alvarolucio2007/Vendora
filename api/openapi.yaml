@@ -173,7 +173,7 @@ components:
             type: object
             required: [id, name, cpf, email]
             properties:
-                id: { type: integer, format: int64 }
+                id: { type: string }
                 name: { type: string }
                 cpf: { type: string, minLength: 11, maxLength: 11 }
                 email: { type: string }
