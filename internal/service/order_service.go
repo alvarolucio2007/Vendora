@@ -58,10 +58,12 @@ type CreateOrderItemPayload struct {
 // generates a UUIDv7 for the order and for each item, stamps
 // [domain.Order.CreatedAt] with the current time, and persists the aggregate
 // through [ports.OrderRepository.CreateOrder].
+// The total must not be negative.
 //
 // The returned [uuid.UUID] is the generated order ID; callers use it to build
 // location headers or immediate follow-up lookups.
 //
+// Returns [domain.ErrInvalidInput] if the total is negative.
 // Returns [domain.ErrInvalidStatus] when the status string does not map to a
 // valid [domain.OrderStatus].
 //
