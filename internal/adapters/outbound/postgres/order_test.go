@@ -2,16 +2,18 @@ package postgres_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
 
-	"github.com/alvarolucio2007/vendora/internal/adapters/outbound/postgres"
-	"github.com/alvarolucio2007/vendora/internal/domain"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
+
+	"github.com/alvarolucio2007/vendora/internal/adapters/outbound/postgres"
+	"github.com/alvarolucio2007/vendora/internal/domain"
 )
 
 func cleanupOrdersAndUsers(t *testing.T, pool *pgxpool.Pool) {
@@ -76,6 +78,7 @@ func newTestOrderItem(productName, sku string, quantity int, unitPriceCents int6
 		UnitPriceCents: unitPriceCents,
 	}
 }
+
 func TestOrderRepo_CreateOrder(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	cleanupOrdersAndUsers(t, testDB)
@@ -86,73 +89,69 @@ func TestOrderRepo_CreateOrder(t *testing.T) {
 	seedOrder := newTestOrder(userA.ID, domain.StatusPending, 1000, now)
 	createOrderTest(t, testDB, seedOrder)
 
+	itemA := newTestOrderItem("Product A", "SKU-A", 2, 1000)
+	itemB := newTestOrderItem("Product B", "SKU-B", 1, 2200)
+	itemEmptySku := newTestOrderItem("Product C", "", 1, 500)
+
 	tests := []struct {
 		name    string
-		pool    *pgxpool.Pool
-		ctx     context.Context
 		order   domain.Order
-		wantErr bool
-		verify  func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID)
+		wantErr error
+		verify  func(t *testing.T, id uuid.UUID)
 	}{
 		{
 			name: "should accept valid pending order",
-			pool: testDB,
-			ctx:  t.Context(),
 			order: domain.Order{
 				ID:         uuid.New(),
 				UserID:     userA.ID,
 				Status:     domain.StatusPending,
 				TotalCents: 2500,
 				CreatedAt:  now,
-				UpdatedAt: &now,
+				UpdatedAt:  &now,
 			},
-			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
-				got, err := postgres.NewOrderRepo(pool).GetOrderByID(t.Context(), id)
+			verify: func(t *testing.T, id uuid.UUID) {
+				got, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), id)
 				require.NoError(t, err)
 				require.Equal(t, userA.ID, got.UserID)
 				require.Equal(t, domain.StatusPending, got.Status)
 				require.Equal(t, int64(2500), got.TotalCents)
 			},
-		},{
+		},
+		{
 			name: "should insert order with null updated_at even when provided",
-		    pool: testDB,
-		    ctx:  t.Context(),
-		    order: domain.Order{
-		        ID:         uuid.New(),
-		        UserID:     userB.ID,
-		        Status:     domain.StatusPaid,
-		        TotalCents: 15000,
-		        CreatedAt:  now,
-		        UpdatedAt:  &now,
-		    },
-		    verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
-		        got, err := postgres.NewOrderRepo(pool).GetOrderByID(t.Context(), id)
-		        require.NoError(t, err)
-		        require.Equal(t, domain.StatusPaid, got.Status)
-		        require.Nil(t, got.UpdatedAt)
-		    },
-		},{
+			order: domain.Order{
+				ID:         uuid.New(),
+				UserID:     userB.ID,
+				Status:     domain.StatusPaid,
+				TotalCents: 15000,
+				CreatedAt:  now,
+				UpdatedAt:  &now,
+			},
+			verify: func(t *testing.T, id uuid.UUID) {
+				got, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), id)
+				require.NoError(t, err)
+				require.Equal(t, domain.StatusPaid, got.Status)
+				require.Nil(t, got.UpdatedAt)
+			},
+		},
+		{
 			name: "should accept order with zero total_cents",
-			pool: testDB,
-			ctx:  t.Context(),
 			order: domain.Order{
 				ID:         uuid.New(),
 				UserID:     userA.ID,
 				Status:     domain.StatusCancelled,
 				TotalCents: 0,
 				CreatedAt:  now,
-				UpdatedAt: &now,
+				UpdatedAt:  &now,
 			},
-			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
-				got, err := postgres.NewOrderRepo(pool).GetOrderByID(t.Context(), id)
+			verify: func(t *testing.T, id uuid.UUID) {
+				got, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), id)
 				require.NoError(t, err)
 				require.Equal(t, int64(0), got.TotalCents)
 			},
 		},
 		{
 			name: "should fail on duplicate ID",
-			pool: testDB,
-			ctx:  t.Context(),
 			order: domain.Order{
 				ID:         seedOrder.ID,
 				UserID:     userA.ID,
@@ -160,12 +159,10 @@ func TestOrderRepo_CreateOrder(t *testing.T) {
 				TotalCents: 500,
 				CreatedAt:  now,
 			},
-			wantErr: true,
+			wantErr: domain.ErrConflict,
 		},
 		{
 			name: "should fail on non-existent user_id",
-			pool: testDB,
-			ctx:  t.Context(),
 			order: domain.Order{
 				ID:         uuid.New(),
 				UserID:     uuid.New(),
@@ -173,58 +170,54 @@ func TestOrderRepo_CreateOrder(t *testing.T) {
 				TotalCents: 500,
 				CreatedAt:  now,
 			},
-			wantErr: true,
+			wantErr: domain.ErrUserNotFound,
+		},
+		{
+			name: "should fail on negative total_cents",
+			order: domain.Order{
+				ID:         uuid.New(),
+				UserID:     userA.ID,
+				Status:     domain.StatusPending,
+				TotalCents: -100,
+				CreatedAt:  now,
+			},
+			wantErr: domain.ErrInvalidInput,
 		},
 		{
 			name:    "should fail when context is canceled",
-			pool:    testDB,
-			ctx:     createCanceledContext(t),
 			order:   newTestOrder(userA.ID, domain.StatusPending, 500, now),
-			wantErr: true,
+			wantErr: context.Canceled,
+			verify: func(t *testing.T, _ uuid.UUID) {},
 		},
 		{
 			name: "should create order with items",
-			pool: testDB,
-			ctx:  t.Context(),
 			order: domain.Order{
 				ID:         uuid.New(),
 				UserID:     userA.ID,
 				Status:     domain.StatusPending,
 				TotalCents: 4200,
 				CreatedAt:  now,
-				Items: []domain.OrderItem{
-					newTestOrderItem("Product A", "SKU-A", 2, 1000),
-					newTestOrderItem("Product B", "SKU-B", 1, 2200),
-				},
+				Items:      []domain.OrderItem{itemA, itemB},
 			},
-			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
-				got, err := postgres.NewOrderRepo(pool).GetOrderByID(t.Context(), id)
+			verify: func(t *testing.T, id uuid.UUID) {
+				got, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), id)
 				require.NoError(t, err)
 				require.Len(t, got.Items, 2)
-				require.ElementsMatch(t, []domain.OrderItem{
-					{ID: got.Items[0].ID, ProductID: got.Items[0].ProductID,
-						ProductName: "Product A", SKU: "SKU-A", Quantity: 2, UnitPriceCents: 1000},
-					{ID: got.Items[1].ID, ProductID: got.Items[1].ProductID,
-						ProductName: "Product B", SKU: "SKU-B", Quantity: 1, UnitPriceCents: 2200},
-				}, got.Items)
+				require.ElementsMatch(t, []domain.OrderItem{itemA, itemB}, got.Items)
 			},
 		},
 		{
 			name: "should accept item with empty sku",
-			pool: testDB,
-			ctx:  t.Context(),
 			order: domain.Order{
 				ID:         uuid.New(),
 				UserID:     userA.ID,
 				Status:     domain.StatusPending,
 				TotalCents: 500,
 				CreatedAt:  now,
-				Items: []domain.OrderItem{
-					newTestOrderItem("Product C", "", 1, 500),
-				},
+				Items:      []domain.OrderItem{itemEmptySku},
 			},
-			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
-				got, err := postgres.NewOrderRepo(pool).GetOrderByID(t.Context(), id)
+			verify: func(t *testing.T, id uuid.UUID) {
+				got, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), id)
 				require.NoError(t, err)
 				require.Len(t, got.Items, 1)
 				require.Equal(t, "", got.Items[0].SKU)
@@ -234,23 +227,28 @@ func TestOrderRepo_CreateOrder(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := postgres.NewOrderRepo(tt.pool)
-			gotErr := r.CreateOrder(tt.ctx, tt.order)
-			if gotErr != nil {
-				if !tt.wantErr {
-					t.Errorf("CreateOrder() failed: %v", gotErr)
-				}
+			ctx := t.Context()
+			if errors.Is(tt.wantErr, context.Canceled) {
+				ctx = createCanceledContext(t)
+			}
+
+			r := postgres.NewOrderRepo(testDB)
+			gotErr := r.CreateOrder(ctx, tt.order)
+
+			if tt.wantErr != nil {
+				require.Error(t, gotErr)
+				require.ErrorIs(t, gotErr, tt.wantErr)
 				return
 			}
-			if tt.wantErr {
-				t.Fatal("CreateOrder() succeeded unexpectedly")
-			}
+
+			require.NoError(t, gotErr)
 			if tt.verify != nil {
-				tt.verify(t, tt.pool, tt.order.ID)
+				tt.verify(t, tt.order.ID)
 			}
 		})
 	}
 }
+
 func TestOrderRepo_CreateOrder_RollbackOnItemFailure(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	cleanupOrdersAndUsers(t, testDB)
@@ -272,11 +270,13 @@ func TestOrderRepo_CreateOrder_RollbackOnItemFailure(t *testing.T) {
 	}
 
 	r := postgres.NewOrderRepo(testDB)
-	require.Error(t, r.CreateOrder(t.Context(), order))
+	gotErr := r.CreateOrder(t.Context(), order)
+	require.ErrorIs(t, gotErr, domain.ErrConflict)
 
 	_, err := r.GetOrderByID(t.Context(), orderID)
-	require.Error(t, err)
+	require.ErrorIs(t, err, domain.ErrOrderNotFound)
 }
+
 func TestOrderRepo_GetOrderByID(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	cleanupOrdersAndUsers(t, testDB)
@@ -293,37 +293,27 @@ func TestOrderRepo_GetOrderByID(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		pool    *pgxpool.Pool
-		ctx     context.Context
 		orderID uuid.UUID
 		want    *domain.Order
-		wantErr bool
+		wantErr error
 	}{
 		{
 			name:    "should fail for non-existent order",
-			pool:    testDB,
-			ctx:     t.Context(),
 			orderID: uuid.New(),
-			wantErr: true,
+			wantErr: domain.ErrOrderNotFound,
 		},
 		{
 			name:    "should fail when context is canceled",
-			pool:    testDB,
-			ctx:     createCanceledContext(t),
 			orderID: seedOrder.ID,
-			wantErr: true,
+			wantErr: context.Canceled,
 		},
 		{
 			name:    "should return existing order with items",
-			pool:    testDB,
-			ctx:     t.Context(),
 			orderID: seedOrder.ID,
 			want:    &seedOrder,
 		},
 		{
 			name:    "should return order with empty items",
-			pool:    testDB,
-			ctx:     t.Context(),
 			orderID: seedOrderNoItems.ID,
 			want:    &seedOrderNoItems,
 		},
@@ -331,17 +321,20 @@ func TestOrderRepo_GetOrderByID(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := postgres.NewOrderRepo(tt.pool)
-			got, gotErr := r.GetOrderByID(tt.ctx, tt.orderID)
-			if gotErr != nil {
-				if !tt.wantErr {
-					t.Errorf("GetOrderByID() failed: %v", gotErr)
-				}
+			ctx := t.Context()
+			if errors.Is(tt.wantErr, context.Canceled) {
+				ctx = createCanceledContext(t)
+			}
+
+			r := postgres.NewOrderRepo(testDB)
+			got, gotErr := r.GetOrderByID(ctx, tt.orderID)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, gotErr, tt.wantErr)
 				return
 			}
-			if tt.wantErr {
-				t.Fatal("GetOrderByID() succeeded unexpectedly")
-			}
+
+			require.NoError(t, gotErr)
 			require.Equal(t, tt.want.ID, got.ID)
 			require.Equal(t, tt.want.UserID, got.UserID)
 			require.Equal(t, tt.want.Status, got.Status)
@@ -360,6 +353,7 @@ func TestOrderRepo_GetOrderByID(t *testing.T) {
 		})
 	}
 }
+
 func TestOrderRepo_GetOrdersByUserID(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	cleanupOrdersAndUsers(t, testDB)
@@ -376,62 +370,53 @@ func TestOrderRepo_GetOrdersByUserID(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		pool      *pgxpool.Pool
-		ctx       context.Context
 		userID    uuid.UUID
 		wantCount int
-		wantErr   bool
+		wantErr   error
 	}{
 		{
 			name:      "should return all orders for user A",
-			pool:      testDB,
-			ctx:       t.Context(),
 			userID:    userA.ID,
 			wantCount: 3,
 		},
 		{
 			name:      "should return all orders for user B",
-			pool:      testDB,
-			ctx:       t.Context(),
 			userID:    userB.ID,
 			wantCount: 2,
 		},
 		{
 			name:      "should return empty for user with no orders",
-			pool:      testDB,
-			ctx:       t.Context(),
 			userID:    userC.ID,
 			wantCount: 0,
 		},
 		{
 			name:      "should return empty for non-existent user",
-			pool:      testDB,
-			ctx:       t.Context(),
 			userID:    uuid.New(),
 			wantCount: 0,
 		},
 		{
 			name:    "should fail when context is canceled",
-			pool:    testDB,
-			ctx:     createCanceledContext(t),
 			userID:  userA.ID,
-			wantErr: true,
+			wantErr: context.Canceled,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := postgres.NewOrderRepo(tt.pool)
-			got, gotErr := r.GetOrdersByUserID(tt.ctx, tt.userID)
-			if gotErr != nil {
-				if !tt.wantErr {
-					t.Errorf("GetOrdersByUserID() failed: %v", gotErr)
-				}
+			ctx := t.Context()
+			if errors.Is(tt.wantErr, context.Canceled) {
+				ctx = createCanceledContext(t)
+			}
+
+			r := postgres.NewOrderRepo(testDB)
+			got, gotErr := r.GetOrdersByUserID(ctx, tt.userID)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, gotErr, tt.wantErr)
 				return
 			}
-			if tt.wantErr {
-				t.Fatal("GetOrdersByUserID() succeeded unexpectedly")
-			}
+
+			require.NoError(t, gotErr)
 			require.Len(t, got, tt.wantCount)
 			for _, o := range got {
 				require.Equal(t, tt.userID, o.UserID)
@@ -439,6 +424,7 @@ func TestOrderRepo_GetOrdersByUserID(t *testing.T) {
 		})
 	}
 }
+
 func TestOrderRepo_UpdateOrder(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	later := now.Add(time.Hour)
@@ -456,16 +442,12 @@ func TestOrderRepo_UpdateOrder(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		pool    *pgxpool.Pool
-		ctx     context.Context
 		order   domain.Order
-		wantErr bool
-		verify  func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID)
+		wantErr error
+		verify  func(t *testing.T, id uuid.UUID)
 	}{
 		{
 			name: "should update status and total_cents",
-			pool: testDB,
-			ctx:  t.Context(),
 			order: domain.Order{
 				ID:         order1.ID,
 				UserID:     userA.ID,
@@ -473,8 +455,8 @@ func TestOrderRepo_UpdateOrder(t *testing.T) {
 				TotalCents: 9999,
 				UpdatedAt:  &later,
 			},
-			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
-				got, err := postgres.NewOrderRepo(pool).GetOrderByID(t.Context(), id)
+			verify: func(t *testing.T, id uuid.UUID) {
+				got, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), id)
 				require.NoError(t, err)
 				require.Equal(t, domain.StatusPaid, got.Status)
 				require.Equal(t, int64(9999), got.TotalCents)
@@ -483,8 +465,6 @@ func TestOrderRepo_UpdateOrder(t *testing.T) {
 		},
 		{
 			name: "should update user_id",
-			pool: testDB,
-			ctx:  t.Context(),
 			order: domain.Order{
 				ID:         order2.ID,
 				UserID:     userB.ID,
@@ -492,16 +472,14 @@ func TestOrderRepo_UpdateOrder(t *testing.T) {
 				TotalCents: 1111,
 				UpdatedAt:  &later,
 			},
-			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
-				got, err := postgres.NewOrderRepo(pool).GetOrderByID(t.Context(), id)
+			verify: func(t *testing.T, id uuid.UUID) {
+				got, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), id)
 				require.NoError(t, err)
 				require.Equal(t, userB.ID, got.UserID)
 			},
 		},
 		{
 			name: "should fail on non-existent user_id",
-			pool: testDB,
-			ctx:  t.Context(),
 			order: domain.Order{
 				ID:         order3.ID,
 				UserID:     uuid.New(),
@@ -509,12 +487,35 @@ func TestOrderRepo_UpdateOrder(t *testing.T) {
 				TotalCents: 2222,
 				UpdatedAt:  &later,
 			},
-			wantErr: true,
+			wantErr: domain.ErrUserNotFound,
+		},
+		{
+			name: "should fail on negative total_cents",
+			order: domain.Order{
+				ID:         order1.ID,
+				UserID:     userA.ID,
+				Status:     domain.StatusPending,
+				TotalCents: -500,
+				UpdatedAt:  &later,
+			},
+			wantErr: domain.ErrInvalidInput,
+		},
+		{
+			name: "should not fail on non-existent order ID",
+			order: domain.Order{
+				ID:         uuid.New(),
+				UserID:     userA.ID,
+				Status:     domain.StatusPending,
+				TotalCents: 100,
+				UpdatedAt:  &later,
+			},
+			verify: func(t *testing.T, id uuid.UUID) {
+				_, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), id)
+				require.ErrorIs(t, err, domain.ErrOrderNotFound)
+			},
 		},
 		{
 			name: "should fail when context is canceled",
-			pool: testDB,
-			ctx:  createCanceledContext(t),
 			order: domain.Order{
 				ID:         order3.ID,
 				UserID:     userA.ID,
@@ -522,29 +523,33 @@ func TestOrderRepo_UpdateOrder(t *testing.T) {
 				TotalCents: 1,
 				UpdatedAt:  &later,
 			},
-			wantErr: true,
+			wantErr: context.Canceled,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := postgres.NewOrderRepo(tt.pool)
-			gotErr := r.UpdateOrder(tt.ctx, tt.order)
-			if gotErr != nil {
-				if !tt.wantErr {
-					t.Errorf("UpdateOrder() failed: %v", gotErr)
-				}
+			ctx := t.Context()
+			if errors.Is(tt.wantErr, context.Canceled) {
+				ctx = createCanceledContext(t)
+			}
+
+			r := postgres.NewOrderRepo(testDB)
+			gotErr := r.UpdateOrder(ctx, tt.order)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, gotErr, tt.wantErr)
 				return
 			}
-			if tt.wantErr {
-				t.Fatal("UpdateOrder() succeeded unexpectedly")
-			}
+
+			require.NoError(t, gotErr)
 			if tt.verify != nil {
-				tt.verify(t, tt.pool, tt.order.ID)
+				tt.verify(t, tt.order.ID)
 			}
 		})
 	}
 }
+
 func TestOrderRepo_UpdateStatusOrder(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	cleanupOrdersAndUsers(t, testDB)
@@ -559,78 +564,81 @@ func TestOrderRepo_UpdateStatusOrder(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		pool    *pgxpool.Pool
-		ctx     context.Context
 		orderID uuid.UUID
 		status  domain.OrderStatus
-		wantErr bool
-		verify  func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, want domain.OrderStatus)
+		wantErr error
+		verify  func(t *testing.T, id uuid.UUID, want domain.OrderStatus)
 	}{
 		{
 			name:    "should update status to paid",
-			pool:    testDB,
-			ctx:     t.Context(),
 			orderID: order1.ID,
 			status:  domain.StatusPaid,
-			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, want domain.OrderStatus) {
-				got, err := postgres.NewOrderRepo(pool).GetOrderByID(t.Context(), id)
+			verify: func(t *testing.T, id uuid.UUID, want domain.OrderStatus) {
+				got, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), id)
 				require.NoError(t, err)
 				require.Equal(t, want, got.Status)
 			},
 		},
 		{
 			name:    "should update status to cancelled",
-			pool:    testDB,
-			ctx:     t.Context(),
 			orderID: order2.ID,
 			status:  domain.StatusCancelled,
-			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, want domain.OrderStatus) {
-				got, err := postgres.NewOrderRepo(pool).GetOrderByID(t.Context(), id)
+			verify: func(t *testing.T, id uuid.UUID, want domain.OrderStatus) {
+				got, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), id)
 				require.NoError(t, err)
 				require.Equal(t, want, got.Status)
 			},
 		},
 		{
 			name:    "should update status to failed",
-			pool:    testDB,
-			ctx:     t.Context(),
 			orderID: order3.ID,
 			status:  domain.StatusFailed,
-			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, want domain.OrderStatus) {
-				got, err := postgres.NewOrderRepo(pool).GetOrderByID(t.Context(), id)
+			verify: func(t *testing.T, id uuid.UUID, want domain.OrderStatus) {
+				got, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), id)
 				require.NoError(t, err)
 				require.Equal(t, want, got.Status)
 			},
 		},
 		{
+			name:    "should not fail on non-existent order",
+			orderID: uuid.New(),
+			status:  domain.StatusPaid,
+			verify: func(t *testing.T, id uuid.UUID, _ domain.OrderStatus) {
+				_, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), id)
+				require.ErrorIs(t, err, domain.ErrOrderNotFound)
+			},
+		},
+		{
 			name:    "should fail when context is canceled",
-			pool:    testDB,
-			ctx:     createCanceledContext(t),
 			orderID: order1.ID,
 			status:  domain.StatusCancelled,
-			wantErr: true,
+			wantErr: context.Canceled,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := postgres.NewOrderRepo(tt.pool)
-			gotErr := r.UpdateStatusOrder(tt.ctx, tt.orderID, tt.status)
-			if gotErr != nil {
-				if !tt.wantErr {
-					t.Errorf("UpdateStatusOrder() failed: %v", gotErr)
-				}
+			ctx := t.Context()
+			if errors.Is(tt.wantErr, context.Canceled) {
+				ctx = createCanceledContext(t)
+			}
+
+			r := postgres.NewOrderRepo(testDB)
+			gotErr := r.UpdateStatusOrder(ctx, tt.orderID, tt.status)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, gotErr, tt.wantErr)
 				return
 			}
-			if tt.wantErr {
-				t.Fatal("UpdateStatusOrder() succeeded unexpectedly")
-			}
+
+			require.NoError(t, gotErr)
 			if tt.verify != nil {
-				tt.verify(t, tt.pool, tt.orderID, tt.status)
+				tt.verify(t, tt.orderID, tt.status)
 			}
 		})
 	}
 }
+
 func TestOrderRepo_DeleteOrder(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	cleanupOrdersAndUsers(t, testDB)
@@ -643,55 +651,55 @@ func TestOrderRepo_DeleteOrder(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		pool    *pgxpool.Pool
-		ctx     context.Context
 		orderID uuid.UUID
-		wantErr bool
-		verify  func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID)
+		wantErr error
+		verify  func(t *testing.T, id uuid.UUID)
 	}{
 		{
 			name:    "should delete existing order",
-			pool:    testDB,
-			ctx:     t.Context(),
 			orderID: order1.ID,
-			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
-				_, err := postgres.NewOrderRepo(pool).GetOrderByID(t.Context(), id)
-				require.Error(t, err)
+			verify: func(t *testing.T, id uuid.UUID) {
+				_, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), id)
+				require.ErrorIs(t, err, domain.ErrOrderNotFound)
 			},
 		},
 		{
 			name:    "should not fail for non-existent order",
-			pool:    testDB,
-			ctx:     t.Context(),
 			orderID: uuid.New(),
 		},
 		{
 			name:    "should fail when context is canceled",
-			pool:    testDB,
-			ctx:     createCanceledContext(t),
 			orderID: order2.ID,
-			wantErr: true,
+			wantErr: context.Canceled,
+			verify: func(t *testing.T, id uuid.UUID) {
+				_, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), id)
+				require.NoError(t, err)
+			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := postgres.NewOrderRepo(tt.pool)
-			gotErr := r.DeleteOrder(tt.ctx, tt.orderID)
-			if gotErr != nil {
-				if !tt.wantErr {
-					t.Errorf("DeleteOrder() failed: %v", gotErr)
+			ctx := t.Context()
+			if errors.Is(tt.wantErr, context.Canceled) {
+				ctx = createCanceledContext(t)
+			}
+
+			r := postgres.NewOrderRepo(testDB)
+			gotErr := r.DeleteOrder(ctx, tt.orderID)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, gotErr, tt.wantErr)
+				if tt.verify != nil {
+					tt.verify(t, tt.orderID)
 				}
 				return
 			}
-			if tt.wantErr {
-				t.Fatal("DeleteOrder() succeeded unexpectedly")
-			}
+
+			require.NoError(t, gotErr)
 			if tt.verify != nil {
-				tt.verify(t, tt.pool, tt.orderID)
+				tt.verify(t, tt.orderID)
 			}
 		})
-		_, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), order2.ID)
-		require.NoError(t, err)
 	}
 }

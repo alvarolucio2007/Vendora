@@ -7,7 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
-func translateError(err error) error {
+func translateUserError(err error) error {
 	if err == nil {
 		return nil
 	}
@@ -30,6 +30,33 @@ func translateError(err error) error {
 			}
 		}
 
+	}
+	return err
+}
+func translateOrderError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.ErrOrderNotFound
+	}
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
+		switch pgErr.Code {
+		case "23505": // unique_violation
+			return domain.ErrConflict
+		case "23503": // foreign_key_violation
+			if pgErr.ConstraintName == "orders_user_id_fkey" {
+				return domain.ErrUserNotFound
+			}
+			return domain.ErrInvalidInput
+		case "23514": // check_violation
+			if pgErr.ConstraintName == "orders_status_valid" {
+				return domain.ErrInvalidStatus
+			}
+			return domain.ErrInvalidInput
+		case "23502", "22P02": // not_null_violation, invalid_text_representation
+			return domain.ErrInvalidInput
+		}
 	}
 	return err
 }
