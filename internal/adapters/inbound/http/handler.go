@@ -42,6 +42,15 @@ func (s *ServerHandler) AddOrder(ctx context.Context, request AddOrderRequestObj
 	payload:=service.CreateOrderPayload{UserID: userID,Status:request.Body.Status,TotalCents: int64(request.Body.TotalCents),Items:orderItems}
 	id,err:=s.orderService.CreateOrder(ctx,payload)
 	if err!=nil{
+		if errors.Is(err,domain.ErrInvalidInput){
+			return AddOrder400JSONResponse{err.Error()},nil
+		}
+		if errors.Is(err,domain.ErrInvalidStatus){
+			return AddOrder400JSONResponse{err.Error()},nil
+		}
+		if errors.Is(err,domain.ErrConflict){
+			return AddOrder409JSONResponse{err.Error()},nil
+		}
 		return AddOrder500JSONResponse{err.Error()},err
 	}
 	return AddOrder201JSONResponse(id.String()),nil
@@ -54,6 +63,9 @@ func (s *ServerHandler) DeleteOrder(ctx context.Context, request DeleteOrderRequ
 		return DeleteOrder400JSONResponse{err.Error()},nil
 	}
 	if err:=s.orderService.DeleteOrder(ctx,orderUUID);err!=nil{
+		if errors.Is(err,domain.ErrNotFound){
+			return DeleteOrder404JSONResponse{err.Error()},nil
+		}
 		return DeleteOrder500JSONResponse{err.Error()},nil
 	}
 	return DeleteOrder204Response{},nil
@@ -81,6 +93,12 @@ func (s *ServerHandler) EditOrder(ctx context.Context, request EditOrderRequestO
 		payload.UserID=&userID
 	}
 	if err:=s.orderService.UpdateOrder(ctx,payload);err!=nil{
+		if errors.Is(err,domain.ErrNotFound){
+			return EditOrder404JSONResponse{err.Error()},nil
+		}
+		if errors.Is(err,domain.ErrInvalidStatus){
+			return EditOrder400JSONResponse{err.Error()},nil
+		}
 		return EditOrder500JSONResponse{err.Error()},nil
 	}
 	return EditOrder204Response{},nil
@@ -94,6 +112,9 @@ func (s *ServerHandler) GetOrderByID(ctx context.Context, request GetOrderByIDRe
 	}
 	order,err:=s.orderService.GetOrderByID(ctx,idUUID)
 	if err!=nil{
+		if errors.Is(err,domain.ErrNotFound){
+			return GetOrderByID404JSONResponse{err.Error()},nil
+		}
 		return GetOrderByID500JSONResponse{err.Error()},nil
 	}
 	orderItems:=make([]OrderItem,0,len(order.Items))
