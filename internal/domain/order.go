@@ -36,6 +36,10 @@ var (
 	// ErrItemsNotFound indicates that no items were found for the requested
 	// order.
 	ErrItemsNotFound = errors.New("item not found")
+
+	ErrUserNotFound = errors.New("user not found")
+	ErrConflict =errors.New("Conflict")
+	ErrInvalidInput = errors.New("invalid input")
 )
 
 // Order represents a customer order and, when loaded individually, its items.
