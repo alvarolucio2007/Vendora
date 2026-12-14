@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/oapi-codegen/runtime/types"
@@ -348,5 +349,350 @@ func TestServerHandler_DeleteUser(t *testing.T) {
 		resp, err := handler.DeleteUser(t.Context(), req)
 		require.NoError(t, err)
 		require.IsType(t, api.DeleteUser500JSONResponse{}, resp)
+	})
+}
+func setupOrderHandlerTest(t *testing.T) (
+	*api.ServerHandler,
+	*mocks.MockOrderRepository,
+) {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+
+	userRepo := mocks.NewMockUserRepository(ctrl)
+	hasher := mocks.NewMockHasher(ctrl)
+	auth := mocks.NewMockAuthenticator(ctrl)
+	orderRepo := mocks.NewMockOrderRepository(ctrl)
+
+	userSvc := service.NewUserService(userRepo, hasher, auth)
+	orderSvc := service.NewOrderService(orderRepo)
+
+	handler := api.NewServerHandler(*userSvc, *orderSvc)
+
+	return handler, orderRepo
+}
+func TestServerHandler_AddOrder(t *testing.T) {
+	validBody := &api.AddOrderJSONRequestBody{
+		UserId:     uuid.New().String(),
+		Status:     "pending",
+		TotalCents: 5000,
+		Items: []api.OrderItem{
+			{
+				ProductId:      uuid.New().String(),
+				ProductName:    "Item 1",
+				Sku:            "SKU-1",
+				Quantity:       2,
+				UnitPriceCents: 2500,
+			},
+		},
+	}
+
+	t.Run("should return 201 on success", func(t *testing.T) {
+		handler, repo := setupOrderHandlerTest(t)
+		req := api.AddOrderRequestObject{Body: validBody}
+
+		repo.EXPECT().CreateOrder(gomock.Any(), gomock.AssignableToTypeOf(domain.Order{})).Return(nil)
+
+		resp, err := handler.AddOrder(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.AddOrder201JSONResponse(""), resp)
+	})
+
+	t.Run("should return 400 on invalid user ID", func(t *testing.T) {
+		handler, _ := setupOrderHandlerTest(t)
+		invalidBody := *validBody
+		invalidBody.UserId = "invalid-uuid"
+		req := api.AddOrderRequestObject{Body: &invalidBody}
+
+		resp, err := handler.AddOrder(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.AddOrder400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 400 on invalid product ID", func(t *testing.T) {
+		handler, _ := setupOrderHandlerTest(t)
+		invalidBody := *validBody
+		invalidBody.Items = []api.OrderItem{
+			{ProductId: "invalid-uuid", Quantity: 1, UnitPriceCents: 100},
+		}
+		req := api.AddOrderRequestObject{Body: &invalidBody}
+
+		resp, err := handler.AddOrder(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.AddOrder400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 400 on invalid status", func(t *testing.T) {
+		handler, _ := setupOrderHandlerTest(t)
+		invalidBody := *validBody
+		invalidBody.Status = "invalid-status"
+		req := api.AddOrderRequestObject{Body: &invalidBody}
+
+		resp, err := handler.AddOrder(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.AddOrder400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 500 on service failure", func(t *testing.T) {
+		handler, repo := setupOrderHandlerTest(t)
+		req := api.AddOrderRequestObject{Body: validBody}
+
+		repo.EXPECT().CreateOrder(gomock.Any(), gomock.Any()).Return(errors.New("db connection lost"))
+
+		resp, err := handler.AddOrder(t.Context(), req)
+		require.Error(t, err)
+		require.IsType(t, api.AddOrder500JSONResponse{}, resp)
+	})
+}
+
+func TestServerHandler_DeleteOrder(t *testing.T) {
+	t.Run("should return 400 on invalid UUID", func(t *testing.T) {
+		handler, _ := setupOrderHandlerTest(t)
+		req := api.DeleteOrderRequestObject{Id: "invalid-uuid"}
+
+		resp, err := handler.DeleteOrder(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.DeleteOrder400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 204 on success", func(t *testing.T) {
+		handler, repo := setupOrderHandlerTest(t)
+		id := uuid.New()
+		req := api.DeleteOrderRequestObject{Id: id.String()}
+
+		repo.EXPECT().DeleteOrder(gomock.Any(), id).Return(nil)
+
+		resp, err := handler.DeleteOrder(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.DeleteOrder204Response{}, resp)
+	})
+
+	t.Run("should return 404 on not found", func(t *testing.T) {
+		handler, repo := setupOrderHandlerTest(t)
+		id := uuid.New()
+		req := api.DeleteOrderRequestObject{Id: id.String()}
+
+		repo.EXPECT().DeleteOrder(gomock.Any(), id).Return(domain.ErrNotFound)
+
+		resp, err := handler.DeleteOrder(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.DeleteOrder404JSONResponse{}, resp)
+	})
+
+	t.Run("should return 500 on db failure", func(t *testing.T) {
+		handler, repo := setupOrderHandlerTest(t)
+		id := uuid.New()
+		req := api.DeleteOrderRequestObject{Id: id.String()}
+
+		repo.EXPECT().DeleteOrder(gomock.Any(), id).Return(errors.New("fk constraint"))
+
+		resp, err := handler.DeleteOrder(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.DeleteOrder500JSONResponse{}, resp)
+	})
+}
+
+func TestServerHandler_EditOrder(t *testing.T) {
+	t.Run("should return 400 on invalid UUID", func(t *testing.T) {
+		handler, _ := setupOrderHandlerTest(t)
+		req := api.EditOrderRequestObject{Id: "invalid-uuid", Body: &api.EditOrderJSONRequestBody{}}
+
+		resp, err := handler.EditOrder(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.EditOrder400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 400 on invalid user ID", func(t *testing.T) {
+		handler, _ := setupOrderHandlerTest(t)
+		req := api.EditOrderRequestObject{
+			Id: uuid.New().String(),
+			Body: &api.EditOrderJSONRequestBody{
+				UserId: "invalid-uuid",
+			},
+		}
+
+		resp, err := handler.EditOrder(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.EditOrder400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 400 on invalid status", func(t *testing.T) {
+		handler, _ := setupOrderHandlerTest(t)
+		req := api.EditOrderRequestObject{
+			Id: uuid.New().String(),
+			Body: &api.EditOrderJSONRequestBody{
+				Status: "invalid-status",
+			},
+		}
+
+		resp, err := handler.EditOrder(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.EditOrder400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 204 on success", func(t *testing.T) {
+		handler, repo := setupOrderHandlerTest(t)
+		id := uuid.New()
+		req := api.EditOrderRequestObject{
+			Id: id.String(),
+			Body: &api.EditOrderJSONRequestBody{
+				Status:     "paid",
+				TotalCents: 1500,
+			},
+		}
+
+		repo.EXPECT().UpdateOrder(gomock.Any(), gomock.AssignableToTypeOf(domain.Order{})).Return(nil)
+
+		resp, err := handler.EditOrder(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.EditOrder204Response{}, resp)
+	})
+
+	t.Run("should return 404 on not found", func(t *testing.T) {
+		handler, repo := setupOrderHandlerTest(t)
+		id := uuid.New()
+		req := api.EditOrderRequestObject{
+			Id: id.String(),
+			Body: &api.EditOrderJSONRequestBody{
+				Status: "cancelled",
+			},
+		}
+
+		repo.EXPECT().UpdateOrder(gomock.Any(), gomock.Any()).Return(domain.ErrNotFound)
+
+		resp, err := handler.EditOrder(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.EditOrder404JSONResponse{}, resp)
+	})
+
+	t.Run("should return 500 on db failure", func(t *testing.T) {
+		handler, repo := setupOrderHandlerTest(t)
+		id := uuid.New()
+		req := api.EditOrderRequestObject{
+			Id: id.String(),
+			Body: &api.EditOrderJSONRequestBody{
+				TotalCents: 100,
+			},
+		}
+
+		repo.EXPECT().UpdateOrder(gomock.Any(), gomock.Any()).Return(errors.New("db deadlock"))
+
+		resp, err := handler.EditOrder(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.EditOrder500JSONResponse{}, resp)
+	})
+}
+
+func TestServerHandler_GetOrderByID(t *testing.T) {
+	t.Run("should return 400 on invalid UUID", func(t *testing.T) {
+		handler, _ := setupOrderHandlerTest(t)
+		req := api.GetOrderByIDRequestObject{Id: "invalid-uuid"}
+
+		resp, err := handler.GetOrderByID(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.GetOrderByID400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 200 with order data", func(t *testing.T) {
+		handler, repo := setupOrderHandlerTest(t)
+		id := uuid.New()
+		userID := uuid.New()
+		now := time.Now()
+
+		req := api.GetOrderByIDRequestObject{Id: id.String()}
+
+		repo.EXPECT().GetOrderByID(gomock.Any(), id).Return(domain.Order{
+			ID:         id,
+			UserID:     userID,
+			Status:     domain.StatusPending,
+			TotalCents: 5000,
+			CreatedAt:  now,
+			Items: []domain.OrderItem{
+				{ID: uuid.New(), ProductID: uuid.New(), ProductName: "Item 1", Quantity: 1, UnitPriceCents: 5000},
+			},
+		}, nil)
+
+		resp, err := handler.GetOrderByID(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.GetOrderByID200JSONResponse{}, resp)
+
+		jsonResp := resp.(api.GetOrderByID200JSONResponse)
+		require.Equal(t, id.String(), jsonResp.Id)
+		require.Equal(t, userID.String(), jsonResp.UserId)
+		require.Equal(t, "pending", jsonResp.Status)
+		require.Len(t, jsonResp.Items, 1)
+	})
+
+	t.Run("should return 404 on not found", func(t *testing.T) {
+		handler, repo := setupOrderHandlerTest(t)
+		id := uuid.New()
+		req := api.GetOrderByIDRequestObject{Id: id.String()}
+
+		repo.EXPECT().GetOrderByID(gomock.Any(), id).Return(domain.Order{}, domain.ErrNotFound)
+
+		resp, err := handler.GetOrderByID(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.GetOrderByID404JSONResponse{}, resp)
+	})
+
+	t.Run("should return 500 on db failure", func(t *testing.T) {
+		handler, repo := setupOrderHandlerTest(t)
+		id := uuid.New()
+		req := api.GetOrderByIDRequestObject{Id: id.String()}
+
+		repo.EXPECT().GetOrderByID(gomock.Any(), id).Return(domain.Order{}, errors.New("db timeout"))
+
+		resp, err := handler.GetOrderByID(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.GetOrderByID500JSONResponse{}, resp)
+	})
+}
+
+func TestServerHandler_GetOrdersUserId(t *testing.T) {
+	t.Run("should return 400 on invalid UUID", func(t *testing.T) {
+		handler, _ := setupOrderHandlerTest(t)
+		req := api.GetOrdersUserIdRequestObject{Id: "invalid-uuid"}
+
+		resp, err := handler.GetOrdersUserId(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.GetOrdersUserId400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 200 with orders list", func(t *testing.T) {
+		handler, repo := setupOrderHandlerTest(t)
+		userID := uuid.New()
+		req := api.GetOrdersUserIdRequestObject{Id: userID.String()}
+
+		repo.EXPECT().GetOrdersByUserID(gomock.Any(), userID).Return([]domain.Order{
+			{
+				ID:         uuid.New(),
+				UserID:     userID,
+				Status:     domain.StatusPaid,
+				TotalCents: 2000,
+				CreatedAt:  time.Now(),
+				Items: []domain.OrderItem{
+					{ID: uuid.New(), ProductID: uuid.New(), ProductName: "Item 2", Quantity: 2, UnitPriceCents: 1000},
+				},
+			},
+		}, nil)
+
+		resp, err := handler.GetOrdersUserId(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.GetOrdersUserId200JSONResponse{}, resp)
+
+		jsonResp := resp.(api.GetOrdersUserId200JSONResponse)
+		require.Len(t, jsonResp, 1)
+		require.Equal(t, "paid", jsonResp[0].Status)
+	})
+
+	t.Run("should return 500 on db failure", func(t *testing.T) {
+		handler, repo := setupOrderHandlerTest(t)
+		userID := uuid.New()
+		req := api.GetOrdersUserIdRequestObject{Id: userID.String()}
+
+		repo.EXPECT().GetOrdersByUserID(gomock.Any(), userID).Return(nil, errors.New("db crash"))
+
+		resp, err := handler.GetOrdersUserId(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.GetOrdersUserId500JSONResponse{}, resp)
 	})
 }
