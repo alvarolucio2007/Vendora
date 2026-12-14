@@ -129,17 +129,9 @@ func TestOrderService_CreateOrder(t *testing.T) {
 				{Quantity: -1, UnitPriceCents: -100},
 			},
 		}
-
-		repo.EXPECT().CreateOrder(gomock.Any(), gomock.Any()).DoAndReturn(
-			func(_ context.Context, o domain.Order) error {
-				require.Equal(t, int64(-500), o.TotalCents)
-				require.Equal(t, int32(-1), o.Items[0].Quantity)
-				return nil
-			},
-		)
-
+		repo.EXPECT().CreateOrder(gomock.Any(), gomock.Any()).MaxTimes(0)
 		_, err := svc.CreateOrder(t.Context(), payload)
-		require.NoError(t, err)
+		require.ErrorIs(t,err,domain.ErrInvalidInput)
 	})
 
 	t.Run("should propagate repo error", func(t *testing.T) {
