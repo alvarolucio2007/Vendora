@@ -11,14 +11,26 @@ import (
 
 var _ StrictServerInterface = (*ServerHandler)(nil)
 
+// ServerHandler implements the generated strict HTTP API by delegating user
+// operations to the application services.
 type ServerHandler struct {
 	userService  service.UserService
 	orderService service.OrderService
 }
+
+// NewServerHandler creates a handler backed by the supplied user and order
+// services.
 func NewServerHandler(userService service.UserService,orderService service.OrderService)*ServerHandler{
 	return &ServerHandler{userService: userService,orderService: orderService}
 }
-// DeleteUser implements [StrictServerInterface].
+
+// DeleteUser implements [StrictServerInterface] by deleting the user
+// identified by the request ID.
+//
+// Returns a 400 response for an invalid UUID, a 404 response when the user
+// does not exist, a 500 response for other service errors, and a 204 response
+// on success. Service errors are represented by response objects rather than
+// returned as Go errors.
 func (s *ServerHandler) DeleteUser(ctx context.Context, request DeleteUserRequestObject) (DeleteUserResponseObject, error) {
 	id:=request.Id
 	idUUID,err:=uuid.Parse(id)
@@ -34,7 +46,14 @@ func (s *ServerHandler) DeleteUser(ctx context.Context, request DeleteUserReques
 	return DeleteUser204Response{},nil
 }
 
-// EditUser implements [StrictServerInterface].
+// EditUser implements [StrictServerInterface] by applying the supplied
+// partial update to the user identified by the request ID.
+//
+// Returns a 400 response for an invalid UUID or invalid CPF/email, a 404
+// response when the user does not exist, a 409 response for duplicate CPF or
+// email, a 500 response for other service errors, and a 204 response on
+// success. Service errors are represented by response objects rather than
+// returned as Go errors.
 func (s *ServerHandler) EditUser(ctx context.Context, request EditUserRequestObject) (EditUserResponseObject, error) {
 	userIDUUID,err:=uuid.Parse(request.Id)
 	if err!=nil{
@@ -62,7 +81,13 @@ func (s *ServerHandler) EditUser(ctx context.Context, request EditUserRequestObj
 	return EditUser204Response{},nil
 }
 
-// GetUserByID implements [StrictServerInterface].
+// GetUserByID implements [StrictServerInterface] by returning the user
+// identified by the request ID.
+//
+// Returns a 400 response for an invalid UUID, a 404 response when the user
+// does not exist, a 500 response for other service errors, and a 200 response
+// with the user on success. Service errors are represented by response
+// objects rather than returned as Go errors.
 func (s *ServerHandler) GetUserByID(ctx context.Context, request GetUserByIDRequestObject) (GetUserByIDResponseObject, error) {
 	idUUID,err:=uuid.Parse(request.Id)
 	if err!=nil{
@@ -78,7 +103,13 @@ func (s *ServerHandler) GetUserByID(ctx context.Context, request GetUserByIDRequ
 	return GetUserByID200JSONResponse{Id: user.ID.String(),Email: user.Email,Cpf: user.CPF,Name: user.Name},nil
 }
 
-// GetUserEmailEmail implements [StrictServerInterface].
+// GetUserEmailEmail implements [StrictServerInterface] by returning the user
+// matching the request email address.
+//
+// Returns a 400 response for an invalid email, a 404 response when no user
+// matches, a 500 response for other service errors, and a 200 response with
+// the user on success. Service errors are represented by response objects
+// rather than returned as Go errors.
 func (s *ServerHandler) GetUserEmailEmail(ctx context.Context, request GetUserEmailEmailRequestObject) (GetUserEmailEmailResponseObject, error) {
 	user,err:=s.userService.GetByEmail(ctx,request.Email)
 	if err!=nil{
@@ -93,7 +124,13 @@ func (s *ServerHandler) GetUserEmailEmail(ctx context.Context, request GetUserEm
 	return GetUserEmailEmail200JSONResponse{Id: user.ID.String(),Email: user.Email,Cpf: user.CPF,Name: user.Name},nil
 }
 
-// RegisterUser implements [StrictServerInterface].
+// RegisterUser implements [StrictServerInterface] by creating a user from the
+// request body.
+//
+// Returns a 400 response for invalid CPF or email, a 409 response when the
+// email or CPF is already registered, a 500 response for other service
+// errors, and a 201 response on success. Service errors are represented by
+// response objects rather than returned as Go errors.
 func (s *ServerHandler) RegisterUser(ctx context.Context, request RegisterUserRequestObject) (RegisterUserResponseObject, error) {
 	payload:=service.CreateUserPayload{
 		Name: request.Body.Name,
