@@ -1,5 +1,5 @@
-// Package service contains Vendora's application use cases and coordinates
-// domain logic with outbound ports.
+// Package service coordinates application use cases with domain logic and
+// outbound ports.
 package service
 
 import (
@@ -106,34 +106,42 @@ func (s *UserService) CreateNewUser(ctx context.Context, payload CreateUserPaylo
 	}
 	return nil
 }
-
-// GetByEmail validates and normalizes email before looking up the user.
-//
-// Returns domain validation errors from [domain.ParseEmail] or errors from
-// the repository if the user cannot be loaded.
-func (s *UserService) GetByEmail(ctx context.Context, email string) (domain.User, error) {
-	verifiedEmail, err := domain.ParseEmail(email)
-	if err != nil {
-		return domain.User{}, err
-	}
-	user, err := s.repo.GetByEmail(ctx, verifiedEmail.String())
-	if err != nil {
-		return domain.User{}, err
-	}
-	return user, nil
+// UserResponse contains the public user fields returned by lookup operations.
+// It deliberately excludes password hashes and persistence metadata.
+type UserResponse struct{
+	ID uuid.UUID
+	Name string
+	CPF string
+	Email string
 }
 
-// GetByID returns the [domain.User] identified by id.
+// GetByEmail validates and normalizes email before returning the matching
+// user.
+//
+// Returns an error from [domain.ParseEmail] for an invalid address or an error
+// from the repository if the user cannot be loaded.
+func (s *UserService) GetByEmail(ctx context.Context,email string)(UserResponse,error){
+	verifiedEmail,err:=domain.ParseEmail(email)
+	if err!=nil{
+		return UserResponse{},err
+	}
+	user,err:=s.repo.GetByEmail(ctx,verifiedEmail.String())
+	if err!=nil{
+		return UserResponse{},err
+	}
+	return UserResponse{ID:user.ID,Name: user.Name,CPF: user.CPF.String(),Email: user.Email.String()},nil
+}
+// GetByID returns the [UserResponse] identified by id.
 //
 // Can return [domain.ErrNotFound] when no user matches the given id.
 //
 // Can return other errors from the repository layer.
-func (s *UserService) GetByID(ctx context.Context, id uuid.UUID) (domain.User, error) {
-	user, err := s.repo.GetByID(ctx, id)
+func (s *UserService) GetByID(ctx context.Context,id uuid.UUID)(UserResponse,error){
+	user,err:=s.repo.GetByID(ctx,id)
 	if err != nil {
-		return domain.User{}, err
+		return UserResponse{}, err
 	}
-	return user, nil
+	return UserResponse{ID:user.ID,Name: user.Name,CPF:user.CPF.String(),Email: user.Email.String()},nil
 }
 
 // UpdateUserPayload carries the input for [UserService.UpdateUser].

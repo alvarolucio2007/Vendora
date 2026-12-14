@@ -165,7 +165,7 @@ func TestUserService_GetByEmail(t *testing.T) {
 
 		user, err := svc.GetByEmail(context.Background(), "TEST@example.com ")
 		require.NoError(t, err)
-		require.Equal(t, expectedUser, user)
+		require.Equal(t, service.UserResponse{ID:expectedUser.ID,Name: expectedUser.Name,CPF:expectedUser.CPF.String(),Email: expectedUser.Email.String()}, user)
 	})
 
 	t.Run("should abort on invalid email", func(t *testing.T) {
@@ -193,7 +193,7 @@ func TestUserService_GetByEmail_EdgeCases(t *testing.T) {
 
 		user, err := svc.GetByEmail(context.Background(), "  TEST@Example.com  ")
 		require.NoError(t, err)
-		require.Equal(t, expectedUser, user)
+		require.Equal(t, service.UserResponse{ID:expectedUser.ID,Name: expectedUser.Name,CPF:expectedUser.CPF.String(),Email: expectedUser.Email.String()}, user)
 	})
 }
 
@@ -208,7 +208,7 @@ func TestUserService_GetByID(t *testing.T) {
 
 		user, err := svc.GetByID(context.Background(), id)
 		require.NoError(t, err)
-		require.Equal(t, expectedUser, user)
+		require.Equal(t, service.UserResponse{ID:expectedUser.ID,Name: expectedUser.Name,CPF:expectedUser.CPF.String(),Email: expectedUser.Email.String()}, user)
 	})
 
 	t.Run("should propagate repo error", func(t *testing.T) {

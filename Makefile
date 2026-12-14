@@ -17,3 +17,5 @@ lint:
 	golangci-lint run
 gen:
 	go generate ./...
+oapi:
+	oapi-codegen -config oapi-codegen.yaml api/openapi.yaml

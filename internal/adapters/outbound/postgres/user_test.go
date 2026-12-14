@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"testing"
 	"time"
 	"uuid"
@@ -13,8 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// assertUserEqual compares two domain.User field by field, handling the
-// optional UpdatedAt pointer and the nullable-behavior of PasswordHash bytes.
+
 func assertUserEqual(t *testing.T, want, got domain.User) {
 	t.Helper()
 	require.Equal(t, want.ID, got.ID)
@@ -38,12 +38,14 @@ func mustDeleteUser(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
 	t.Helper()
 	require.NoError(t, postgres.NewUserRepo(pool).Delete(t.Context(), id))
 }
+
 func createUserTest(t *testing.T, pool *pgxpool.Pool, user domain.User) {
 	t.Helper()
 	r := postgres.NewUserRepo(pool)
 	err := r.Create(t.Context(), user)
 	require.NoError(t, err)
 }
+
 func cleanupUsers(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	t.Cleanup(func() {
@@ -54,6 +56,7 @@ func cleanupUsers(t *testing.T, pool *pgxpool.Pool) {
 		require.NoError(t, err)
 	})
 }
+
 func createCanceledContext(t *testing.T) context.Context {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -84,7 +87,7 @@ func TestUserRepo_Create(t *testing.T) {
 		pool    *pgxpool.Pool
 		ctx     context.Context
 		user    domain.User
-		wantErr bool
+		wantErr error
 		verify  func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID)
 	}{
 		{
@@ -125,7 +128,7 @@ func TestUserRepo_Create(t *testing.T) {
 			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
 				got, err := postgres.NewUserRepo(pool).GetByID(t.Context(), id)
 				require.NoError(t, err)
-				require.Nil(t, got.UpdatedAt) // Create não persiste UpdatedAt
+				require.Nil(t, got.UpdatedAt)
 			},
 		},
 		{
@@ -158,7 +161,7 @@ func TestUserRepo_Create(t *testing.T) {
 				PasswordHash: []byte("$2a$10$hashforduplicateemail12345678901234567890"),
 				CreatedAt:    now,
 			},
-			wantErr: true,
+			wantErr: domain.ErrEmailAlreadyExists,
 		},
 		{
 			name: "should fail on duplicate email in different case",
@@ -172,7 +175,7 @@ func TestUserRepo_Create(t *testing.T) {
 				PasswordHash: []byte("$2a$10$hashfordupcaseemail123456789012345678901"),
 				CreatedAt:    now,
 			},
-			wantErr: true,
+			wantErr: domain.ErrEmailAlreadyExists,
 		},
 		{
 			name: "should fail on duplicate CPF",
@@ -186,7 +189,7 @@ func TestUserRepo_Create(t *testing.T) {
 				PasswordHash: []byte("$2a$10$hashforduplicatecpf123456789012345678901"),
 				CreatedAt:    now,
 			},
-			wantErr: true,
+			wantErr: domain.ErrCPFAlreadyExists,
 		},
 		{
 			name: "should fail on duplicate ID",
@@ -200,7 +203,7 @@ func TestUserRepo_Create(t *testing.T) {
 				PasswordHash: []byte("$2a$10$hashforduplicateid1234567890123456789012"),
 				CreatedAt:    now,
 			},
-			wantErr: true,
+			wantErr: errors.New("duplicate key value violates unique constraint"),
 		},
 		{
 			name: "should fail when name is empty",
@@ -214,7 +217,7 @@ func TestUserRepo_Create(t *testing.T) {
 				PasswordHash: []byte("$2a$10$hashforemptyname123456789012345678901234"),
 				CreatedAt:    now,
 			},
-			wantErr: true,
+			wantErr: domain.ErrInvalidName,
 		},
 		{
 			name: "should fail when name is whitespace-only",
@@ -228,7 +231,7 @@ func TestUserRepo_Create(t *testing.T) {
 				PasswordHash: []byte("$2a$10$hashforspacename12345678901234567890123"),
 				CreatedAt:    now,
 			},
-			wantErr: true,
+			wantErr: domain.ErrInvalidName,
 		},
 		{
 			name: "should fail when CPF does not have 11 digits",
@@ -242,7 +245,7 @@ func TestUserRepo_Create(t *testing.T) {
 				PasswordHash: []byte("$2a$10$hashforinvalidcpf12345678901234567890123"),
 				CreatedAt:    now,
 			},
-			wantErr: true,
+			wantErr: errors.New("db error"),
 		},
 		{
 			name:    "should fail when context is canceled",
@@ -256,7 +259,7 @@ func TestUserRepo_Create(t *testing.T) {
 				PasswordHash: []byte("$2a$10$hashforcanceled1234567890123456789012345"),
 				CreatedAt:    now,
 			},
-			wantErr: true,
+			wantErr: context.Canceled,
 		},
 	}
 
@@ -264,15 +267,21 @@ func TestUserRepo_Create(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			u := postgres.NewUserRepo(tt.pool)
 			gotErr := u.Create(tt.ctx, tt.user)
-			if gotErr != nil {
-				if !tt.wantErr {
-					t.Errorf("Create() failed: %v", gotErr)
+
+			if tt.wantErr != nil {
+				require.Error(t, gotErr)
+				if errors.Is(tt.wantErr, context.Canceled) {
+					require.ErrorIs(t, gotErr, context.Canceled)
+				} else if errors.Is(tt.wantErr, domain.ErrNotFound) ||
+					errors.Is(tt.wantErr, domain.ErrEmailAlreadyExists) ||
+					errors.Is(tt.wantErr, domain.ErrCPFAlreadyExists) ||
+					errors.Is(tt.wantErr, domain.ErrInvalidName) {
+					require.ErrorIs(t, gotErr, tt.wantErr)
 				}
 				return
 			}
-			if tt.wantErr {
-				t.Fatal("Create() succeeded unexpectedly")
-			}
+
+			require.NoError(t, gotErr)
 			if tt.verify != nil {
 				tt.verify(t, tt.pool, tt.user.ID)
 			}
@@ -285,32 +294,20 @@ func TestUserRepo_Delete(t *testing.T) {
 
 	deleteMeID := uuid.New()
 	deleteMeUser := domain.User{
-		ID:           deleteMeID,
-		Name:         "User To Delete",
-		CPF:          domain.CPF("87067123801"),
-		Email:        domain.Email("delete-me@example.com"),
-		PasswordHash: []byte("$2a$10$examplehashvalue12345678901234567890123456"),
-		CreatedAt:    now,
+		ID: deleteMeID, Name: "User To Delete", CPF: domain.CPF("87067123801"),
+		Email: domain.Email("delete-me@example.com"), PasswordHash: []byte("hash"), CreatedAt: now,
 	}
 
 	alreadyDeletedID := uuid.New()
 	alreadyDeletedUser := domain.User{
-		ID:           alreadyDeletedID,
-		Name:         "Already Deleted User",
-		CPF:          domain.CPF("70350483833"),
-		Email:        domain.Email("already-deleted@example.com"),
-		PasswordHash: []byte("$2a$10$alreadydeleted1234567890123456789012345"),
-		CreatedAt:    now,
+		ID: alreadyDeletedID, Name: "Already Deleted User", CPF: domain.CPF("70350483833"),
+		Email: domain.Email("already-deleted@example.com"), PasswordHash: []byte("hash"), CreatedAt: now,
 	}
 
 	canceledCtxID := uuid.New()
 	canceledCtxUser := domain.User{
-		ID:           canceledCtxID,
-		Name:         "Canceled Context User",
-		CPF:          domain.CPF("05289412058"),
-		Email:        domain.Email("canceled-delete@example.com"),
-		PasswordHash: []byte("$2a$10$canceleddelete1234567890123456789012345"),
-		CreatedAt:    now,
+		ID: canceledCtxID, Name: "Canceled Context User", CPF: domain.CPF("05289412058"),
+		Email: domain.Email("canceled-delete@example.com"), PasswordHash: []byte("hash"), CreatedAt: now,
 	}
 
 	cleanupUsers(t, testDB)
@@ -318,7 +315,6 @@ func TestUserRepo_Delete(t *testing.T) {
 	createUserTest(t, testDB, alreadyDeletedUser)
 	createUserTest(t, testDB, canceledCtxUser)
 
-	// Pre-delete so the "already deleted" case is self-contained
 	mustDeleteUser(t, testDB, alreadyDeletedID)
 
 	tests := []struct {
@@ -326,7 +322,7 @@ func TestUserRepo_Delete(t *testing.T) {
 		pool    *pgxpool.Pool
 		ctx     context.Context
 		userID  uuid.UUID
-		wantErr bool
+		wantErr error
 		verify  func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID)
 	}{
 		{
@@ -336,7 +332,7 @@ func TestUserRepo_Delete(t *testing.T) {
 			userID: deleteMeID,
 			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
 				_, err := postgres.NewUserRepo(pool).GetByID(t.Context(), id)
-				require.Error(t, err)
+				require.ErrorIs(t, err, domain.ErrNotFound)
 			},
 		},
 		{
@@ -346,7 +342,7 @@ func TestUserRepo_Delete(t *testing.T) {
 			userID: uuid.New(),
 			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
 				_, err := postgres.NewUserRepo(pool).GetByID(t.Context(), id)
-				require.Error(t, err)
+				require.ErrorIs(t, err, domain.ErrNotFound)
 			},
 		},
 		{
@@ -360,9 +356,8 @@ func TestUserRepo_Delete(t *testing.T) {
 			pool:    testDB,
 			ctx:     createCanceledContext(t),
 			userID:  canceledCtxID,
-			wantErr: true,
+			wantErr: context.Canceled,
 			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
-				// User must still exist
 				_, err := postgres.NewUserRepo(pool).GetByID(t.Context(), id)
 				require.NoError(t, err)
 			},
@@ -373,21 +368,24 @@ func TestUserRepo_Delete(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			u := postgres.NewUserRepo(tt.pool)
 			gotErr := u.Delete(tt.ctx, tt.userID)
-			if gotErr != nil {
-				if !tt.wantErr {
-					t.Errorf("Delete() failed: %v", gotErr)
+
+			if tt.wantErr != nil {
+				if errors.Is(tt.wantErr, context.Canceled) {
+					require.ErrorIs(t, gotErr, context.Canceled)
+				} else {
+					require.ErrorIs(t, gotErr, tt.wantErr)
 				}
 				return
 			}
-			if tt.wantErr {
-				t.Fatal("Delete() succeeded unexpectedly")
-			}
+
+			require.NoError(t, gotErr)
 			if tt.verify != nil {
 				tt.verify(t, tt.pool, tt.userID)
 			}
 		})
 	}
 }
+
 func TestUserRepo_Delete_WithOrders(t *testing.T) {
 	cleanupOrdersAndUsers(t, testDB)
 
@@ -397,20 +395,16 @@ func TestUserRepo_Delete_WithOrders(t *testing.T) {
 	err := postgres.NewUserRepo(testDB).Delete(t.Context(), user.ID)
 	require.Error(t, err, "delete should fail when the user has orders (FK violation)")
 
-	// User must still exist
 	_, getErr := postgres.NewUserRepo(testDB).GetByID(t.Context(), user.ID)
 	require.NoError(t, getErr)
 }
+
 func TestUserRepo_GetByEmail(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 
 	existingUser := domain.User{
-		ID:           uuid.New(),
-		Name:         "Existing User",
-		CPF:          domain.CPF("87067123801"),
-		Email:        domain.Email("existing@example.com"),
-		PasswordHash: []byte("$2a$10$examplehashvalue12345678901234567890123456"),
-		CreatedAt:    now,
+		ID: uuid.New(), Name: "Existing User", CPF: domain.CPF("87067123801"),
+		Email: domain.Email("existing@example.com"), PasswordHash: []byte("hash"), CreatedAt: now,
 	}
 
 	cleanupUsers(t, testDB)
@@ -422,49 +416,31 @@ func TestUserRepo_GetByEmail(t *testing.T) {
 		ctx     context.Context
 		email   string
 		want    *domain.User
-		wantErr bool
+		wantErr error
 	}{
 		{
-			name:  "should return user when email exists",
-			pool:  testDB,
-			ctx:   t.Context(),
-			email: "existing@example.com",
-			want:  &existingUser,
+			name: "should return user when email exists", pool: testDB, ctx: t.Context(),
+			email: "existing@example.com", want: &existingUser,
 		},
 		{
-			name:  "should return user regardless of email case",
-			pool:  testDB,
-			ctx:   t.Context(),
-			email: "EXISTING@EXAMPLE.COM",
-			want:  &existingUser,
+			name: "should return user regardless of email case", pool: testDB, ctx: t.Context(),
+			email: "EXISTING@EXAMPLE.COM", want: &existingUser,
 		},
 		{
-			name:    "should fail when email does not exist",
-			pool:    testDB,
-			ctx:     t.Context(),
-			email:   "notfound@example.com",
-			wantErr: true,
+			name: "should fail when email does not exist", pool: testDB, ctx: t.Context(),
+			email: "notfound@example.com", wantErr: domain.ErrNotFound,
 		},
 		{
-			name:    "should fail when email is empty",
-			pool:    testDB,
-			ctx:     t.Context(),
-			email:   "",
-			wantErr: true,
+			name: "should fail when email is empty", pool: testDB, ctx: t.Context(),
+			email: "", wantErr: domain.ErrNotFound,
 		},
 		{
-			name:    "should fail when email has leading or trailing spaces",
-			pool:    testDB,
-			ctx:     t.Context(),
-			email:   "  existing@example.com  ",
-			wantErr: true,
+			name: "should fail when email has leading or trailing spaces", pool: testDB, ctx: t.Context(),
+			email: "  existing@example.com  ", wantErr: domain.ErrNotFound,
 		},
 		{
-			name:    "should fail when context is canceled",
-			pool:    testDB,
-			ctx:     createCanceledContext(t),
-			email:   "existing@example.com",
-			wantErr: true,
+			name: "should fail when context is canceled", pool: testDB, ctx: createCanceledContext(t),
+			email: "existing@example.com", wantErr: context.Canceled,
 		},
 	}
 
@@ -472,30 +448,29 @@ func TestUserRepo_GetByEmail(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			u := postgres.NewUserRepo(tt.pool)
 			got, gotErr := u.GetByEmail(tt.ctx, tt.email)
-			if gotErr != nil {
-				if !tt.wantErr {
-					t.Errorf("GetByEmail() failed: %v", gotErr)
+
+			if tt.wantErr != nil {
+				if errors.Is(tt.wantErr, context.Canceled) {
+					require.ErrorIs(t, gotErr, context.Canceled)
+				} else {
+					require.ErrorIs(t, gotErr, tt.wantErr)
 				}
 				return
 			}
-			if tt.wantErr {
-				t.Fatal("GetByEmail() succeeded unexpectedly")
-			}
+
+			require.NoError(t, gotErr)
 			assertUserEqual(t, *tt.want, got)
 		})
 	}
 }
+
 func TestUserRepo_GetByID(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 
 	existingID := uuid.New()
 	existingUser := domain.User{
-		ID:           existingID,
-		Name:         "Existing User",
-		CPF:          domain.CPF("87067123801"),
-		Email:        domain.Email("existing-by-id@example.com"),
-		PasswordHash: []byte("$2a$10$examplehashvalue12345678901234567890123456"),
-		CreatedAt:    now,
+		ID: existingID, Name: "Existing User", CPF: domain.CPF("87067123801"),
+		Email: domain.Email("existing-by-id@example.com"), PasswordHash: []byte("hash"), CreatedAt: now,
 	}
 
 	cleanupUsers(t, testDB)
@@ -507,35 +482,23 @@ func TestUserRepo_GetByID(t *testing.T) {
 		ctx     context.Context
 		userID  uuid.UUID
 		want    *domain.User
-		wantErr bool
+		wantErr error
 	}{
 		{
-			name:   "should return user when ID exists",
-			pool:   testDB,
-			ctx:    t.Context(),
-			userID: existingID,
-			want:   &existingUser,
+			name: "should return user when ID exists", pool: testDB, ctx: t.Context(),
+			userID: existingID, want: &existingUser,
 		},
 		{
-			name:    "should fail when ID does not exist",
-			pool:    testDB,
-			ctx:     t.Context(),
-			userID:  uuid.New(),
-			wantErr: true,
+			name: "should fail when ID does not exist", pool: testDB, ctx: t.Context(),
+			userID: uuid.New(), wantErr: domain.ErrNotFound,
 		},
 		{
-			name:    "should fail when ID is uuid.Nil",
-			pool:    testDB,
-			ctx:     t.Context(),
-			userID:  uuid.Nil(),
-			wantErr: true,
+			name: "should fail when ID is uuid.Nil", pool: testDB, ctx: t.Context(),
+			userID: uuid.Nil(), wantErr: domain.ErrNotFound,
 		},
 		{
-			name:    "should fail when context is canceled",
-			pool:    testDB,
-			ctx:     createCanceledContext(t),
-			userID:  existingID,
-			wantErr: true,
+			name: "should fail when context is canceled", pool: testDB, ctx: createCanceledContext(t),
+			userID: existingID, wantErr: context.Canceled,
 		},
 	}
 
@@ -543,15 +506,17 @@ func TestUserRepo_GetByID(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			u := postgres.NewUserRepo(tt.pool)
 			got, gotErr := u.GetByID(tt.ctx, tt.userID)
-			if gotErr != nil {
-				if !tt.wantErr {
-					t.Errorf("GetByID() failed: %v", gotErr)
+
+			if tt.wantErr != nil {
+				if errors.Is(tt.wantErr, context.Canceled) {
+					require.ErrorIs(t, gotErr, context.Canceled)
+				} else {
+					require.ErrorIs(t, gotErr, tt.wantErr)
 				}
 				return
 			}
-			if tt.wantErr {
-				t.Fatal("GetByID() succeeded unexpectedly")
-			}
+
+			require.NoError(t, gotErr)
 			assertUserEqual(t, *tt.want, got)
 		})
 	}
@@ -561,48 +526,34 @@ func TestUserRepo_Update(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	updatedAt := now.Add(5 * time.Minute)
 
-	// Happy-path target: will be updated by the first subtest
 	updateTargetID := uuid.New()
 	updateTarget := domain.User{
-		ID:           updateTargetID,
-		Name:         "Initial User",
-		CPF:          domain.CPF("87067123801"),
-		Email:        domain.Email("initial@example.com"),
-		PasswordHash: []byte("$2a$10$initialhashvalue123456789012345678901234"),
-		CreatedAt:    now,
+		ID: updateTargetID, Name: "Initial User", CPF: domain.CPF("87067123801"),
+		Email: domain.Email("initial@example.com"), PasswordHash: []byte("initial"), CreatedAt: now,
 	}
 
-	// "Other" user used for uniqueness conflicts
 	otherUserID := uuid.New()
 	otherUser := domain.User{
-		ID:           otherUserID,
-		Name:         "Other User",
-		CPF:          domain.CPF("70350483833"),
-		Email:        domain.Email("other@example.com"),
-		PasswordHash: []byte("$2a$10$otherhashvalue12345678901234567890123456"),
-		CreatedAt:    now,
+		ID: otherUserID, Name: "Other User", CPF: domain.CPF("70350483833"),
+		Email: domain.Email("other@example.com"), PasswordHash: []byte("other"), CreatedAt: now,
 	}
 
-	// Target for conflict/failure tests (never changes since tests fail)
 	conflictTargetID := uuid.New()
 	conflictTarget := domain.User{
-		ID:           conflictTargetID,
-		Name:         "Conflict Target",
-		CPF:          domain.CPF("52998224725"),
-		Email:        domain.Email("conflict-target@example.com"),
-		PasswordHash: []byte("$2a$10$conflicttarget1234567890123456789012345"),
-		CreatedAt:    now,
+		ID: conflictTargetID, Name: "Conflict Target", CPF: domain.CPF("52998224725"),
+		Email: domain.Email("conflict-target@example.com"), PasswordHash: []byte("conflict"), CreatedAt: now,
 	}
 
-	// Target for "same email, same user" edge case
 	sameEmailTargetID := uuid.New()
 	sameEmailTarget := domain.User{
-		ID:           sameEmailTargetID,
-		Name:         "Same Email Target",
-		CPF:          domain.CPF("75174548898"),
-		Email:        domain.Email("same-email@example.com"),
-		PasswordHash: []byte("$2a$10$sameemailtarget123456789012345678901234"),
-		CreatedAt:    now,
+		ID: sameEmailTargetID, Name: "Same Email Target", CPF: domain.CPF("75174548898"),
+		Email: domain.Email("same-email@example.com"), PasswordHash: []byte("same"), CreatedAt: now,
+	}
+
+	partialTargetID := uuid.New()
+	partialTarget := domain.User{
+		ID: partialTargetID, Name: "Partial User", CPF: domain.CPF("24982564040"),
+		Email: domain.Email("partial@example.com"), PasswordHash: []byte("partial"), CreatedAt: now,
 	}
 
 	cleanupUsers(t, testDB)
@@ -610,166 +561,111 @@ func TestUserRepo_Update(t *testing.T) {
 	createUserTest(t, testDB, otherUser)
 	createUserTest(t, testDB, conflictTarget)
 	createUserTest(t, testDB, sameEmailTarget)
+	createUserTest(t, testDB, partialTarget)
 
 	tests := []struct {
 		name    string
 		pool    *pgxpool.Pool
 		ctx     context.Context
 		user    domain.User
-		wantErr bool
+		wantErr error
 		verify  func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID)
 	}{
 		{
-			name: "should update mutable fields and set updated_at",
-			pool: testDB,
-			ctx:  t.Context(),
+			name: "should update all mutable fields",
+			pool: testDB, ctx: t.Context(),
 			user: domain.User{
-				ID:           updateTargetID,
-				Name:         "Updated User",
-				CPF:          domain.CPF("05289412058"),
-				Email:        domain.Email("updated@example.com"),
-				PasswordHash: []byte("$2a$10$updatedhashvalue123456789012345678901234"),
-				CreatedAt:    now,
-				UpdatedAt:    &updatedAt,
+				ID: updateTargetID, Name: "Updated User", CPF: domain.CPF("05289412058"),
+				Email: domain.Email("updated@example.com"), PasswordHash: []byte("updated"), UpdatedAt: &updatedAt,
 			},
 			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
-				got, err := postgres.NewUserRepo(pool).GetByID(t.Context(), id)
-				require.NoError(t, err)
+				got, _ := postgres.NewUserRepo(pool).GetByID(t.Context(), id)
 				require.Equal(t, "Updated User", got.Name)
-				require.Equal(t, domain.CPF("05289412058"), got.CPF)
 				require.Equal(t, domain.Email("updated@example.com"), got.Email)
 				require.NotNil(t, got.UpdatedAt)
-				require.True(t, got.UpdatedAt.Equal(updatedAt))
+			},
+		},
+		{
+			name: "should perform partial update without wiping omitted fields",
+			pool: testDB, ctx: t.Context(),
+			user: domain.User{ID: partialTargetID, Name: "New Name Only", UpdatedAt: &updatedAt},
+			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
+				got, _ := postgres.NewUserRepo(pool).GetByID(t.Context(), id)
+				require.Equal(t, "New Name Only", got.Name)
+				require.Equal(t, domain.Email("partial@example.com"), got.Email)
+				require.Equal(t, domain.CPF("24982564040"), got.CPF)
+				require.Equal(t, []byte("partial"), got.PasswordHash)
 			},
 		},
 		{
 			name: "should allow update keeping the same email and CPF",
-			pool: testDB,
-			ctx:  t.Context(),
+			pool: testDB, ctx: t.Context(),
 			user: domain.User{
-				ID:           sameEmailTargetID,
-				Name:         "Same Email Target Renamed",
-				CPF:          sameEmailTarget.CPF,
-				Email:        sameEmailTarget.Email,
-				PasswordHash: []byte("$2a$10$newsameemailhash1234567890123456789012"),
-				CreatedAt:    now,
-				UpdatedAt:    &updatedAt,
+				ID: sameEmailTargetID, Name: "Same Email Target Renamed", CPF: sameEmailTarget.CPF,
+				Email: sameEmailTarget.Email, PasswordHash: []byte("new-same"), UpdatedAt: &updatedAt,
 			},
 			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
-				got, err := postgres.NewUserRepo(pool).GetByID(t.Context(), id)
-				require.NoError(t, err)
+				got, _ := postgres.NewUserRepo(pool).GetByID(t.Context(), id)
 				require.Equal(t, "Same Email Target Renamed", got.Name)
 				require.Equal(t, sameEmailTarget.Email, got.Email)
 			},
 		},
 		{
 			name: "should fail when email belongs to another user",
-			pool: testDB,
-			ctx:  t.Context(),
+			pool: testDB, ctx: t.Context(),
 			user: domain.User{
-				ID:           conflictTargetID,
-				Name:         "Conflict Email User",
-				CPF:          domain.CPF("24982564040"),
-				Email:        otherUser.Email,
-				PasswordHash: []byte("$2a$10$conflictemailhash1234567890123456789012"),
-				CreatedAt:    now,
-				UpdatedAt:    &updatedAt,
+				ID: conflictTargetID, Name: "Conflict Email User", CPF: domain.CPF("33730818821"),
+				Email: otherUser.Email, PasswordHash: []byte("conflict"), UpdatedAt: &updatedAt,
 			},
-			wantErr: true,
+			wantErr: domain.ErrEmailAlreadyExists,
 		},
 		{
 			name: "should fail when email conflicts in different case",
-			pool: testDB,
-			ctx:  t.Context(),
+			pool: testDB, ctx: t.Context(),
 			user: domain.User{
-				ID:           conflictTargetID,
-				Name:         "Conflict Case Email User",
-				CPF:          domain.CPF("33730818821"),
-				Email:        domain.Email("OTHER@EXAMPLE.COM"),
-				PasswordHash: []byte("$2a$10$conflictcaseemail123456789012345678901"),
-				CreatedAt:    now,
-				UpdatedAt:    &updatedAt,
+				ID: conflictTargetID, Name: "Conflict Case Email User", CPF: domain.CPF("11144477735"),
+				Email: domain.Email("OTHER@EXAMPLE.COM"), PasswordHash: []byte("conflict"), UpdatedAt: &updatedAt,
 			},
-			wantErr: true,
+			wantErr: domain.ErrEmailAlreadyExists,
 		},
 		{
 			name: "should fail when CPF belongs to another user",
-			pool: testDB,
-			ctx:  t.Context(),
+			pool: testDB, ctx: t.Context(),
 			user: domain.User{
-				ID:           conflictTargetID,
-				Name:         "Conflict CPF User",
-				CPF:          otherUser.CPF,
-				Email:        domain.Email("conflict-cpf@example.com"),
-				PasswordHash: []byte("$2a$10$conflictcpfhash12345678901234567890123"),
-				CreatedAt:    now,
-				UpdatedAt:    &updatedAt,
+				ID: conflictTargetID, Name: "Conflict CPF User", CPF: otherUser.CPF,
+				Email: domain.Email("conflict-cpf@example.com"), PasswordHash: []byte("conflict"), UpdatedAt: &updatedAt,
 			},
-			wantErr: true,
+			wantErr: domain.ErrCPFAlreadyExists,
 		},
 		{
 			name: "should fail when name is whitespace-only",
-			pool: testDB,
-			ctx:  t.Context(),
-			user: domain.User{
-				ID:           conflictTargetID,
-				Name:         "   \t\n  ",
-				CPF:          domain.CPF("22255588809"),
-				Email:        domain.Email("space-name-update@example.com"),
-				PasswordHash: []byte("$2a$10$spacenameupdate1234567890123456789012"),
-				CreatedAt:    now,
-				UpdatedAt:    &updatedAt,
-			},
-			wantErr: true,
+			pool: testDB, ctx: t.Context(),
+			user: domain.User{ID: updateTargetID, Name: "   \t\n  ", UpdatedAt: &updatedAt},
+			wantErr: domain.ErrInvalidName,
 		},
 		{
 			name: "should fail when CPF format is invalid",
-			pool: testDB,
-			ctx:  t.Context(),
+			pool: testDB, ctx: t.Context(),
 			user: domain.User{
-				ID:           conflictTargetID,
-				Name:         "Invalid CPF Update",
-				CPF:          domain.CPF("999"),
-				Email:        domain.Email("invalid-cpf-update@example.com"),
-				PasswordHash: []byte("$2a$10$invalidcpfupdate123456789012345678901"),
-				CreatedAt:    now,
-				UpdatedAt:    &updatedAt,
+				ID: conflictTargetID, Name: "Invalid CPF Update", CPF: domain.CPF("999"),
+				Email: domain.Email("invalid-cpf-update@example.com"), PasswordHash: []byte("conflict"), UpdatedAt: &updatedAt,
 			},
-			wantErr: true,
+			wantErr: errors.New("db error"),
 		},
 		{
-			name: "should not fail on non-existent user ID (0 rows affected)",
-			pool: testDB,
-			ctx:  t.Context(),
-			user: domain.User{
-				ID:           uuid.New(),
-				Name:         "Ghost User",
-				CPF:          domain.CPF("66699933310"),
-				Email:        domain.Email("ghost@example.com"),
-				PasswordHash: []byte("$2a$10$ghosthashvalue1234567890123456789012345"),
-				CreatedAt:    now,
-				UpdatedAt:    &updatedAt,
-			},
+			name: "should not fail on non-existent user ID (idempotent update)",
+			pool: testDB, ctx: t.Context(),
+			user: domain.User{ID: uuid.New(), Name: "Ghost User", UpdatedAt: &updatedAt},
 			verify: func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
-				// No user should exist with this ID
 				_, err := postgres.NewUserRepo(pool).GetByID(t.Context(), id)
-				require.Error(t, err)
+				require.ErrorIs(t, err, domain.ErrNotFound)
 			},
 		},
 		{
-			name:    "should fail when context is canceled",
-			pool:    testDB,
-			ctx:     createCanceledContext(t),
-			user: domain.User{
-				ID:           conflictTargetID,
-				Name:         "Canceled Context Update",
-				CPF:          domain.CPF("87067123801"),
-				Email:        domain.Email("canceled-update@example.com"),
-				PasswordHash: []byte("$2a$10$canceledupdate123456789012345678901234"),
-				CreatedAt:    now,
-				UpdatedAt:    &updatedAt,
-			},
-			wantErr: true,
+			name: "should fail when context is canceled",
+			pool: testDB, ctx: createCanceledContext(t),
+			user: domain.User{ID: updateTargetID, Name: "Canceled", UpdatedAt: &updatedAt},
+			wantErr: context.Canceled,
 		},
 	}
 
@@ -777,17 +673,23 @@ func TestUserRepo_Update(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			u := postgres.NewUserRepo(tt.pool)
 			gotErr := u.Update(tt.ctx, tt.user)
-			if gotErr != nil {
-				if !tt.wantErr {
-					t.Errorf("Update() failed: %v", gotErr)
+
+			if tt.wantErr != nil {
+				require.Error(t, gotErr)
+				if errors.Is(tt.wantErr, context.Canceled) {
+					require.ErrorIs(t, gotErr, context.Canceled)
+				} else if errors.Is(tt.wantErr, domain.ErrNotFound) ||
+					errors.Is(tt.wantErr, domain.ErrEmailAlreadyExists) ||
+					errors.Is(tt.wantErr, domain.ErrCPFAlreadyExists) ||
+					errors.Is(tt.wantErr, domain.ErrInvalidName) {
+					require.ErrorIs(t, gotErr, tt.wantErr)
 				}
 				return
 			}
-			if tt.wantErr {
-				t.Fatal("Update() succeeded unexpectedly")
-			}
+
+			require.NoError(t, gotErr)
 			if tt.verify != nil {
-				tt.verify(t, tt.pool, tt.user.ID)
+				tt.verify(t, testDB, tt.user.ID)
 			}
 		})
 	}

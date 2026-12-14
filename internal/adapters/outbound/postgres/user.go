@@ -4,7 +4,6 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 	"uuid"
@@ -13,7 +12,6 @@ import (
 	"github.com/alvarolucio2007/vendora/internal/domain"
 	"github.com/alvarolucio2007/vendora/internal/platform"
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -63,7 +61,7 @@ func (u *UserRepo) Create(ctx context.Context, user domain.User) error {
 		CreatedAt:    pgtype.Timestamptz{Time: user.CreatedAt, InfinityModifier: 0, Valid: true},
 	}
 	if err := u.queries.CreateUser(ctx, params); err != nil {
-		return err
+		return translateError(err)
 	}
 	return nil
 }
@@ -77,7 +75,7 @@ func (u *UserRepo) Delete(ctx context.Context, userID uuid.UUID) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
 	if err := u.queries.DeleteUser(ctx, userID); err != nil {
-		return err
+		return translateError(err)
 	}
 	return nil
 }
@@ -94,10 +92,7 @@ func (u *UserRepo) GetByEmail(ctx context.Context, email string) (domain.User, e
 	defer cancel()
 	pgUser, err := u.queries.GetUserByEmail(ctx, email)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return domain.User{}, domain.ErrNotFound
-		}
-		return domain.User{}, err
+		return domain.User{}, translateError(err)
 	}
 
 	var updatedAt *time.Time
@@ -127,7 +122,7 @@ func (u *UserRepo) GetByID(ctx context.Context, userID uuid.UUID) (domain.User, 
 	defer cancel()
 	pgUser, err := u.queries.GetUserByID(ctx, userID)
 	if err != nil {
-		return domain.User{}, err
+		return domain.User{}, translateError(err)
 	}
 	var updatedAt *time.Time
 	if pgUser.UpdatedAt != nil {
@@ -167,7 +162,7 @@ func (u *UserRepo) Update(ctx context.Context, user domain.User) error {
 		PasswordHash: user.PasswordHash,
 		UpdatedAt:    &user.UpdatedAt,
 	}); err != nil {
-		return err
+		return translateError(err)
 	}
 	return nil
 }
