@@ -1,3 +1,5 @@
+// Package service coordinates application use cases with domain logic and
+// outbound ports.
 package service
 
 import (
@@ -101,6 +103,8 @@ func (s *UserService) CreateNewUser(ctx context.Context, payload CreateUserPaylo
 	}
 	return nil
 }
+// UserResponse contains the public user fields returned by lookup operations.
+// It deliberately excludes password hashes and persistence metadata.
 type UserResponse struct{
 	ID uuid.UUID
 	Name string
@@ -108,6 +112,11 @@ type UserResponse struct{
 	Email string
 }
 
+// GetByEmail validates and normalizes email before returning the matching
+// user.
+//
+// Returns an error from [domain.ParseEmail] for an invalid address or an error
+// from the repository if the user cannot be loaded.
 func (s *UserService) GetByEmail(ctx context.Context,email string)(UserResponse,error){
 	verifiedEmail,err:=domain.ParseEmail(email)
 	if err!=nil{
@@ -119,7 +128,7 @@ func (s *UserService) GetByEmail(ctx context.Context,email string)(UserResponse,
 	}
 	return UserResponse{ID:user.ID,Name: user.Name,CPF: user.CPF.String(),Email: user.Email.String()},nil
 }
-// GetByID returns the [domain.User] identified by id.
+// GetByID returns the [UserResponse] identified by id.
 //
 // Can return [domain.ErrNotFound] when no user matches the given id.
 //
@@ -147,8 +156,7 @@ type UpdateUserPayload struct{
 // UpdateUser implements the partial-update use case for users.
 //
 // Each field in [UpdateUserPayload] is applied independently:
-//   - [UpdateUserPayload.Name] is applied when non-nil and non-empty after
-//     normalization.
+//   - [UpdateUserPayload.Name] is applied when non-nil and non-empty.
 //   - [UpdateUserPayload.CPF] is parsed with [domain.ParseCPF] and applied
 //     when non-empty.
 //   - [UpdateUserPayload.Email] is parsed with [domain.ParseEmail] and
