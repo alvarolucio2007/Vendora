@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"log"
 	"time"
 	"uuid"
@@ -11,7 +10,6 @@ import (
 	"github.com/alvarolucio2007/vendora/internal/domain"
 	"github.com/alvarolucio2007/vendora/internal/platform"
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -56,7 +54,7 @@ func (o *OrderRepo) CreateOrder(ctx context.Context, order domain.Order) error {
 
 	tx, err := o.pool.Begin(ctx)
 	if err != nil {
-		return err
+		return translateOrderError(err)
 	}
 	defer func() {
 		if err := tx.Rollback(ctx); err != nil {
@@ -74,7 +72,7 @@ func (o *OrderRepo) CreateOrder(ctx context.Context, order domain.Order) error {
 		CreatedAt:  pgtype.Timestamptz{Time: order.CreatedAt, Valid: true},
 	}
 	if err := qtx.CreateOrder(ctx, params); err != nil {
-		return err
+		return translateOrderError(err)
 	}
 
 	for _, item := range order.Items {
@@ -89,7 +87,7 @@ func (o *OrderRepo) CreateOrder(ctx context.Context, order domain.Order) error {
 			CreatedAt:      pgtype.Timestamptz{Time: time.Now(), Valid: true},
 		}
 		if err := qtx.CreateOrderItem(ctx, itemParams); err != nil {
-			return err
+			return translateOrderError(err)
 		}
 	}
 	return tx.Commit(ctx)
@@ -109,7 +107,7 @@ func (o *OrderRepo) DeleteOrder(ctx context.Context, orderID uuid.UUID) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
 	if err := o.queries.DeleteOrder(ctx, orderID); err != nil {
-		return err
+			return translateOrderError(err)
 	}
 	return nil
 }
@@ -132,18 +130,12 @@ func (o *OrderRepo) GetOrderByID(ctx context.Context, orderID uuid.UUID) (domain
 
 	pgOrder, err := o.queries.GetOrderByID(ctx, orderID)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return domain.Order{}, domain.ErrOrderNotFound
-		}
-		return domain.Order{}, err
+		return domain.Order{},translateOrderError(err)
 	}
 
 	pgItems, err := o.queries.GetOrderItemsByOrderID(ctx, orderID)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return domain.Order{}, domain.ErrItemsNotFound
-		}
-		return domain.Order{}, err
+		return domain.Order{},translateOrderError(err)
 	}
 
 	items := make([]domain.OrderItem, 0, len(pgItems))
@@ -165,7 +157,7 @@ func (o *OrderRepo) GetOrderByID(ctx context.Context, orderID uuid.UUID) (domain
 
 	status, err := domain.ToStatus(pgOrder.Status)
 	if err != nil {
-		return domain.Order{}, err
+		return domain.Order{},translateOrderError(err)
 	}
 
 	return domain.Order{
@@ -196,9 +188,6 @@ func (o *OrderRepo) GetOrdersByUserID(ctx context.Context, userID uuid.UUID) ([]
 	defer cancel()
 	pgOrders, err := o.queries.GetOrdersByUserID(ctx, userID)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, domain.ErrOrderNotFound
-		}
 		return nil, err
 	}
 	orders := make([]domain.Order, 0, len(pgOrders))
@@ -251,10 +240,7 @@ func (o *OrderRepo) UpdateOrder(ctx context.Context, order domain.Order) error {
 		Column3:   order.TotalCents,
 		UpdatedAt: &order.UpdatedAt,
 	}); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return domain.ErrOrderNotFound
-		}
-		return err
+		return translateOrderError(err)
 	}
 	return nil
 }
@@ -273,10 +259,7 @@ func (o *OrderRepo) UpdateStatusOrder(ctx context.Context, orderID uuid.UUID, or
 		ID:     orderID,
 		Status: orderStatus.String(),
 	}); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return domain.ErrOrderNotFound
-		}
-		return err
+		return translateOrderError(err)
 	}
 	return nil
 }
