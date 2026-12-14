@@ -12,7 +12,7 @@ import (
 var _ StrictServerInterface = (*ServerHandler)(nil)
 
 // ServerHandler implements the generated strict HTTP API by delegating user
-// operations to the application services.
+// and order operations to the application services.
 type ServerHandler struct {
 	userService  service.UserService
 	orderService service.OrderService
@@ -24,7 +24,13 @@ func NewServerHandler(userService service.UserService, orderService service.Orde
 	return &ServerHandler{userService: userService, orderService: orderService}
 }
 
-// AddOrder implements [StrictServerInterface].
+// AddOrder implements [StrictServerInterface] by creating an order and its
+// items from the request body.
+//
+// Returns a 400 response for an invalid UUID, invalid input, or invalid
+// status; a 409 response for a conflict; and a 201 response containing the
+// new order ID on success. Other service errors produce a 500 response and
+// are also returned as Go errors.
 func (s *ServerHandler) AddOrder(ctx context.Context, request AddOrderRequestObject) (AddOrderResponseObject, error) {
 	orderItems:=make([]service.CreateOrderItemPayload,0,len(request.Body.Items))
 	for _,item:=range request.Body.Items{
@@ -56,7 +62,13 @@ func (s *ServerHandler) AddOrder(ctx context.Context, request AddOrderRequestObj
 	return AddOrder201JSONResponse(id.String()),nil
 }
 
-// DeleteOrder implements [StrictServerInterface].
+// DeleteOrder implements [StrictServerInterface] by deleting the order
+// identified by the request ID.
+//
+// Returns a 400 response for an invalid UUID, a 404 response if the service
+// reports [domain.ErrNotFound], a 500 response for other service errors, and
+// a 204 response on success. Service errors are represented by response
+// objects rather than returned as Go errors.
 func (s *ServerHandler) DeleteOrder(ctx context.Context, request DeleteOrderRequestObject) (DeleteOrderResponseObject, error) {
 	orderUUID,err:=uuid.Parse(request.Id)
 	if err!=nil{
@@ -71,7 +83,14 @@ func (s *ServerHandler) DeleteOrder(ctx context.Context, request DeleteOrderRequ
 	return DeleteOrder204Response{},nil
 }
 
-// EditOrder implements [StrictServerInterface].
+// EditOrder implements [StrictServerInterface] by updating the order
+// identified by the request ID with the supplied fields.
+//
+// Returns a 400 response for an invalid order or user UUID or an invalid
+// status, a 404 response if the service reports [domain.ErrNotFound], a 500
+// response for other service errors, and a 204 response on success. Service
+// errors are represented by response objects rather than returned as Go
+// errors.
 func (s *ServerHandler) EditOrder(ctx context.Context, request EditOrderRequestObject) (EditOrderResponseObject, error) {
 	orderUUID,err:=uuid.Parse(request.Id)
 	if err!=nil{
@@ -104,7 +123,13 @@ func (s *ServerHandler) EditOrder(ctx context.Context, request EditOrderRequestO
 	return EditOrder204Response{},nil
 }
 
-// GetOrderByID implements [StrictServerInterface].
+// GetOrderByID implements [StrictServerInterface] by returning the order
+// identified by the request ID, including its items.
+//
+// Returns a 400 response for an invalid UUID, a 404 response if the service
+// reports [domain.ErrNotFound], a 500 response for other service errors, and
+// a 200 response containing the order on success. Service errors are
+// represented by response objects rather than returned as Go errors.
 func (s *ServerHandler) GetOrderByID(ctx context.Context, request GetOrderByIDRequestObject) (GetOrderByIDResponseObject, error) {
 	idUUID,err:=uuid.Parse(request.Id)
 	if err!=nil{
@@ -138,7 +163,13 @@ func (s *ServerHandler) GetOrderByID(ctx context.Context, request GetOrderByIDRe
 	},nil
 }
 
-// GetOrdersUserId implements [StrictServerInterface].
+// GetOrdersUserId implements [StrictServerInterface] by returning the orders
+// associated with the request user ID.
+//
+// Returns a 400 response for an invalid UUID, a 500 response if the service
+// cannot load the orders, and a 200 response containing the orders on
+// success. A user with no orders receives an empty list. Service errors are
+// represented by response objects rather than returned as Go errors.
 func (s *ServerHandler) GetOrdersUserId(ctx context.Context, request GetOrdersUserIdRequestObject) (GetOrdersUserIdResponseObject, error) {
 	idUUID, err := uuid.Parse(request.Id)
 	if err != nil {
@@ -177,10 +208,10 @@ func (s *ServerHandler) GetOrdersUserId(ctx context.Context, request GetOrdersUs
 // DeleteUser implements [StrictServerInterface] by deleting the user
 // identified by the request ID.
 //
-// Returns a 400 response for an invalid UUID, a 404 response when the user
-// does not exist, a 500 response for other service errors, and a 204 response
-// on success. Service errors are represented by response objects rather than
-// returned as Go errors.
+// Returns a 400 response for an invalid UUID, a 404 response if the service
+// reports [domain.ErrNotFound], a 500 response for other service errors, and
+// a 204 response on success. Service errors are represented by response
+// objects rather than returned as Go errors.
 func (s *ServerHandler) DeleteUser(ctx context.Context, request DeleteUserRequestObject) (DeleteUserResponseObject, error) {
 	id := request.Id
 	idUUID, err := uuid.Parse(id)
@@ -200,10 +231,10 @@ func (s *ServerHandler) DeleteUser(ctx context.Context, request DeleteUserReques
 // partial update to the user identified by the request ID.
 //
 // Returns a 400 response for an invalid UUID or invalid CPF/email, a 404
-// response when the user does not exist, a 409 response for duplicate CPF or
-// email, a 500 response for other service errors, and a 204 response on
-// success. Service errors are represented by response objects rather than
-// returned as Go errors.
+// response if the service reports [domain.ErrNotFound], a 409 response for
+// duplicate CPF or email, a 500 response for other service errors, and a 204
+// response on success. Service errors are represented by response objects
+// rather than returned as Go errors.
 func (s *ServerHandler) EditUser(ctx context.Context, request EditUserRequestObject) (EditUserResponseObject, error) {
 	userIDUUID, err := uuid.Parse(request.Id)
 	if err != nil {
@@ -234,10 +265,10 @@ func (s *ServerHandler) EditUser(ctx context.Context, request EditUserRequestObj
 // GetUserByID implements [StrictServerInterface] by returning the user
 // identified by the request ID.
 //
-// Returns a 400 response for an invalid UUID, a 404 response when the user
-// does not exist, a 500 response for other service errors, and a 200 response
-// with the user on success. Service errors are represented by response
-// objects rather than returned as Go errors.
+// Returns a 400 response for an invalid UUID, a 404 response if the service
+// reports [domain.ErrNotFound], a 500 response for other service errors, and
+// a 200 response with the user on success. Service errors are represented by
+// response objects rather than returned as Go errors.
 func (s *ServerHandler) GetUserByID(ctx context.Context, request GetUserByIDRequestObject) (GetUserByIDResponseObject, error) {
 	idUUID, err := uuid.Parse(request.Id)
 	if err != nil {
@@ -256,10 +287,10 @@ func (s *ServerHandler) GetUserByID(ctx context.Context, request GetUserByIDRequ
 // GetUserEmailEmail implements [StrictServerInterface] by returning the user
 // matching the request email address.
 //
-// Returns a 400 response for an invalid email, a 404 response when no user
-// matches, a 500 response for other service errors, and a 200 response with
-// the user on success. Service errors are represented by response objects
-// rather than returned as Go errors.
+// Returns a 400 response for an invalid email, a 404 response if the service
+// reports [domain.ErrNotFound], a 500 response for other service errors, and
+// a 200 response with the user on success. Service errors are represented by
+// response objects rather than returned as Go errors.
 func (s *ServerHandler) GetUserEmailEmail(ctx context.Context, request GetUserEmailEmailRequestObject) (GetUserEmailEmailResponseObject, error) {
 	user, err := s.userService.GetByEmail(ctx, request.Email)
 	if err != nil {
