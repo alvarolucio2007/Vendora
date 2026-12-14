@@ -68,6 +68,9 @@ type CreateOrderItemPayload struct {
 // Returns an error from the repository if the persistence fails (for example,
 // a foreign key violation when [CreateOrderPayload.UserID] does not exist).
 func (o *OrderService) CreateOrder(ctx context.Context, payload CreateOrderPayload) (uuid.UUID, error) {
+	if payload.TotalCents<0{
+		return uuid.Nil(),domain.ErrInvalidInput
+	}
 	orderStatus, err := domain.ToStatus(payload.Status)
 	if err != nil {
 		return uuid.Nil(), domain.ErrInvalidStatus
