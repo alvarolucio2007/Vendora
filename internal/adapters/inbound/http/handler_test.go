@@ -74,6 +74,16 @@ func TestServerHandler_RegisterUser(t *testing.T) {
 		require.IsType(t, api.RegisterUser400JSONResponse{}, resp)
 	})
 
+	t.Run("should return 400 on empty payload fields", func(t *testing.T) {
+		handler, _, _, _ := setupHandlerTest(t)
+		req := api.RegisterUserRequestObject{
+			Body: &api.RegisterUserJSONRequestBody{},
+		}
+		resp, err := handler.RegisterUser(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.RegisterUser400JSONResponse{}, resp)
+	})
+
 	t.Run("should return 409 on duplicate email", func(t *testing.T) {
 		handler, repo, hasher, _ := setupHandlerTest(t)
 		req := api.RegisterUserRequestObject{
@@ -243,6 +253,19 @@ func TestServerHandler_EditUser(t *testing.T) {
 		require.IsType(t, api.EditUser204Response{}, resp)
 	})
 
+	t.Run("should return 204 on empty body (no-op update)", func(t *testing.T) {
+		handler, repo, _, _ := setupHandlerTest(t)
+		id := uuid.New()
+		req := api.EditUserRequestObject{
+			Id:   id.String(),
+			Body: &api.EditUserJSONRequestBody{},
+		}
+		repo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
+		resp, err := handler.EditUser(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.EditUser204Response{}, resp)
+	})
+
 	t.Run("should pass the correct payload to service", func(t *testing.T) {
 		handler, repo, _, _ := setupHandlerTest(t)
 		id := uuid.New()
@@ -351,6 +374,7 @@ func TestServerHandler_DeleteUser(t *testing.T) {
 		require.IsType(t, api.DeleteUser500JSONResponse{}, resp)
 	})
 }
+
 func setupOrderHandlerTest(t *testing.T) (
 	*api.ServerHandler,
 	*mocks.MockOrderRepository,
@@ -370,6 +394,7 @@ func setupOrderHandlerTest(t *testing.T) (
 
 	return handler, orderRepo
 }
+
 func TestServerHandler_AddOrder(t *testing.T) {
 	validBody := &api.AddOrderJSONRequestBody{
 		UserId:     uuid.New().String(),
@@ -426,6 +451,31 @@ func TestServerHandler_AddOrder(t *testing.T) {
 		invalidBody := *validBody
 		invalidBody.Status = "invalid-status"
 		req := api.AddOrderRequestObject{Body: &invalidBody}
+
+		resp, err := handler.AddOrder(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.AddOrder400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 201 with empty items list", func(t *testing.T) {
+		handler, repo := setupOrderHandlerTest(t)
+		emptyItemsBody := *validBody
+		emptyItemsBody.Items = []api.OrderItem{}
+		req := api.AddOrderRequestObject{Body: &emptyItemsBody}
+
+		repo.EXPECT().CreateOrder(gomock.Any(), gomock.Any()).Return(nil)
+
+		resp, err := handler.AddOrder(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.AddOrder201JSONResponse(""), resp)
+	})
+
+	t.Run("should return 400 on negative total_cents", func(t *testing.T) {
+		handler, _ := setupOrderHandlerTest(t)
+		negativeBody := *validBody
+		negativeBody.TotalCents = -100
+		req := api.AddOrderRequestObject{Body: &negativeBody}
+
 
 		resp, err := handler.AddOrder(t.Context(), req)
 		require.NoError(t, err)
@@ -541,6 +591,21 @@ func TestServerHandler_EditOrder(t *testing.T) {
 		}
 
 		repo.EXPECT().UpdateOrder(gomock.Any(), gomock.AssignableToTypeOf(domain.Order{})).Return(nil)
+
+		resp, err := handler.EditOrder(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.EditOrder204Response{}, resp)
+	})
+
+	t.Run("should return 204 on empty body (no-op update)", func(t *testing.T) {
+		handler, repo := setupOrderHandlerTest(t)
+		id := uuid.New()
+		req := api.EditOrderRequestObject{
+			Id:   id.String(),
+			Body: &api.EditOrderJSONRequestBody{},
+		}
+
+		repo.EXPECT().UpdateOrder(gomock.Any(), gomock.Any()).Return(nil)
 
 		resp, err := handler.EditOrder(t.Context(), req)
 		require.NoError(t, err)
@@ -682,6 +747,22 @@ func TestServerHandler_GetOrdersUserId(t *testing.T) {
 		jsonResp := resp.(api.GetOrdersUserId200JSONResponse)
 		require.Len(t, jsonResp, 1)
 		require.Equal(t, "paid", jsonResp[0].Status)
+	})
+
+	t.Run("should return 200 with empty list on no orders", func(t *testing.T) {
+		handler, repo := setupOrderHandlerTest(t)
+		userID := uuid.New()
+		req := api.GetOrdersUserIdRequestObject{Id: userID.String()}
+
+		repo.EXPECT().GetOrdersByUserID(gomock.Any(), userID).Return([]domain.Order{}, nil)
+
+		resp, err := handler.GetOrdersUserId(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, api.GetOrdersUserId200JSONResponse{}, resp)
+
+		jsonResp := resp.(api.GetOrdersUserId200JSONResponse)
+		require.NotNil(t, jsonResp)
+		require.Empty(t, jsonResp)
 	})
 
 	t.Run("should return 500 on db failure", func(t *testing.T) {
