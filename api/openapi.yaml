@@ -5,7 +5,7 @@ info:
 paths:
     /auth/register:
         post:
-            operationId: RegisterUser
+            operationId: Register User
             requestBody:
                 required: true
                 content:
@@ -125,7 +125,6 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
-
                 "404":
                     description: "Not Found"
                     content:
@@ -171,6 +170,172 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
+    /orders:
+        post:
+            operationId: "Add Order"
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/CreateOrderRequest"
+            responses:
+                "201":
+                    description: "Order Created"
+                    content:
+                        application/json:
+                            schema: { type: string }
+                "400":
+                    description: "Bad Request"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "409":
+                    description: "Conflict"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "500":
+                    description: "Internal Server Error"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+    /orders/{id}:
+        get:
+            operationId: "Get order by ID"
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema: { type: string }
+            responses:
+                "200":
+                    description: "Success"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/OrderResponse"
+                "400":
+                    description: "Bad Request"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "404":
+                    description: "Not Found"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "500":
+                    description: "Internal Server Error"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+        put:
+            operationId: "Edit Order"
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema: { type: string }
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/UpdateOrderRequest"
+            responses:
+                "204":
+                    description: "Updated Successfully"
+                "400":
+                    description: Bad Request
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "404":
+                    description: Not Found
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "409":
+                    description: Conflict
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "500":
+                    description: Internal Server Error
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+        delete:
+            operationId: "Delete Order"
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema: { type: string }
+            responses:
+                "204":
+                    description: "Deleted successfully"
+                "400":
+                    description: "Bad Request"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "404":
+                    description: "Not Found"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "500":
+                    description: "Server Error"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+
+    /orders/user/{id}:
+        get:
+            description: "Get orders by user ID"
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema: { type: string }
+            responses:
+                "200":
+                    description: "Success"
+                    content:
+                        application/json:
+                            schema:
+                                {
+                                    type: array,
+                                    items:
+                                        {
+                                            $ref: "#/components/schemas/OrderResponse",
+                                        },
+                                }
+                "400":
+                    description: "Bad Request"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "500":
+                    description: "Internal Server Error"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
 
 components:
     schemas:
@@ -202,3 +367,46 @@ components:
                 name: { type: string }
                 cpf: { type: string, minLength: 11, maxLength: 11 }
                 email: { type: string }
+        OrderResponse:
+            type: object
+            required: [id, user_id, status, total_cents, items, created_at]
+            properties:
+                id: { type: string }
+                user_id: { type: string }
+                status: { type: string }
+                total_cents: { type: integer }
+                items:
+                    {
+                        type: array,
+                        items: { $ref: "#/components/schemas/OrderItem" },
+                    }
+                created_at: { type: string, format: date-time }
+        OrderItem:
+            type: object
+            required:
+                [id, product_id, product_name, sku, quantity, unit_price_cents]
+            properties:
+                product_id: { type: string }
+                product_name: { type: string }
+                sku: { type: string }
+                quantity: { type: integer }
+                unit_price_cents: { type: integer, minimum: 0 }
+        CreateOrderRequest:
+            type: object
+            required: [id, user_id, status, total_cents, items]
+            properties:
+                user_id: { type: string }
+                status: { type: string }
+                total_cents: { type: integer, minimum: 0 }
+                items:
+                    {
+                        type: array,
+                        items: { $ref: "#/components/schemas/OrderItem" },
+                    }
+        UpdateOrderRequest:
+            type: object
+            required: [user_id, status, total_cents]
+            properties:
+                user_id: { type: string }
+                status: { type: string }
+                total_cents: { type: integer, minimum: 0 }
