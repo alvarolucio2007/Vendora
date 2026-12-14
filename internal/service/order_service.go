@@ -14,7 +14,7 @@ import (
 //
 // It depends on the outbound port [ports.OrderRepository] only and does not
 // know about concrete adapters, keeping it implementation-agnostic.
-type OrderService struct{
+type OrderService struct {
 	repo ports.OrderRepository
 }
 
@@ -22,33 +22,33 @@ type OrderService struct{
 //
 // The repository is mandatory: passing nil yields a service that panics on
 // the first method call.
-func NewOrderService(repo ports.OrderRepository)*OrderService{
-	return &OrderService{repo:repo}
+func NewOrderService(repo ports.OrderRepository) *OrderService {
+	return &OrderService{repo: repo}
 }
 
 // CreateOrderPayload carries the raw input for [OrderService.CreateOrder].
 //
-// [CreateOrderPayload.Status] is validated against [domain.ToStatus] before
-// use. [CreateOrderPayload.Items] may be empty or nil; the resulting order is
-// still persisted.
-type CreateOrderPayload struct{
-	UserID uuid.UUID
-	Status string
+// [CreateOrderPayload.Status] must be one of the strings accepted by
+// [domain.ToStatus]. [CreateOrderPayload.Items] may be empty or nil; the
+// resulting order is still persisted.
+type CreateOrderPayload struct {
+	UserID     uuid.UUID
+	Status     string
 	TotalCents int64
-	Items []CreateOrderItemPayload
+	Items      []CreateOrderItemPayload
 }
 
 // CreateOrderItemPayload carries the raw input for a single item in
 // [CreateOrderPayload].
 //
-// [CreateOrderItemPayload.Quantity] and [CreateOrderItemPayload.UnitPriceCents]
-// are trusted as-is; callers are expected to validate them beforehand (for
-// example, rejecting negative quantities).
-type CreateOrderItemPayload struct{
-	ProductID uuid.UUID
-	ProductName string
-	SKU string
-	Quantity int32
+// [CreateOrderItemPayload.Quantity] and
+// [CreateOrderItemPayload.UnitPriceCents] are persisted as supplied; callers
+// are responsible for validating those values.
+type CreateOrderItemPayload struct {
+	ProductID      uuid.UUID
+	ProductName    string
+	SKU            string
+	Quantity       int32
 	UnitPriceCents int64
 }
 
@@ -67,36 +67,36 @@ type CreateOrderItemPayload struct{
 //
 // Returns an error from the repository if the persistence fails (for example,
 // a foreign key violation when [CreateOrderPayload.UserID] does not exist).
-func (o *OrderService) CreateOrder(ctx context.Context,payload CreateOrderPayload)(uuid.UUID,error){
-	orderStatus,err:=domain.ToStatus(payload.Status)
-	if err!=nil{
-		return uuid.Nil(),domain.ErrInvalidStatus
+func (o *OrderService) CreateOrder(ctx context.Context, payload CreateOrderPayload) (uuid.UUID, error) {
+	orderStatus, err := domain.ToStatus(payload.Status)
+	if err != nil {
+		return uuid.Nil(), domain.ErrInvalidStatus
 	}
-	orderID:=uuid.NewV7()
-	order:=domain.Order{
-		ID:orderID,
-		UserID: payload.UserID,
-		Status:orderStatus,
+	orderID := uuid.NewV7()
+	order := domain.Order{
+		ID:         orderID,
+		UserID:     payload.UserID,
+		Status:     orderStatus,
 		TotalCents: payload.TotalCents,
-		CreatedAt: time.Now(),
+		CreatedAt:  time.Now(),
 	}
-	orderItems:=make([]domain.OrderItem,0,len(payload.Items))
-	for _,item:=range payload.Items{
-		orderItem:=domain.OrderItem{
-			ID: uuid.NewV7(),
-			ProductID: item.ProductID,
-			ProductName: item.ProductName,
-			SKU: item.SKU,
-			Quantity: item.Quantity,
+	orderItems := make([]domain.OrderItem, 0, len(payload.Items))
+	for _, item := range payload.Items {
+		orderItem := domain.OrderItem{
+			ID:             uuid.NewV7(),
+			ProductID:      item.ProductID,
+			ProductName:    item.ProductName,
+			SKU:            item.SKU,
+			Quantity:       item.Quantity,
 			UnitPriceCents: item.UnitPriceCents,
 		}
 		orderItems = append(orderItems, orderItem)
 	}
-	order.Items=orderItems
-	if err:=o.repo.CreateOrder(ctx,order);err!=nil{
-		return uuid.Nil(),err
+	order.Items = orderItems
+	if err := o.repo.CreateOrder(ctx, order); err != nil {
+		return uuid.Nil(), err
 	}
-	return orderID,nil
+	return orderID, nil
 }
 
 // GetOrderByID returns the [domain.Order] identified by id, including its
@@ -105,12 +105,12 @@ func (o *OrderService) CreateOrder(ctx context.Context,payload CreateOrderPayloa
 // Returns [domain.ErrNotFound] when no order matches the given id.
 //
 // Returns other errors from the repository layer.
-func (o *OrderService) GetOrderByID(ctx context.Context,id uuid.UUID)(domain.Order,error){
-	order,err:=o.repo.GetOrderByID(ctx,id)
-	if err!=nil{
-		return domain.Order{},err
+func (o *OrderService) GetOrderByID(ctx context.Context, id uuid.UUID) (domain.Order, error) {
+	order, err := o.repo.GetOrderByID(ctx, id)
+	if err != nil {
+		return domain.Order{}, err
 	}
-	return order,nil
+	return order, nil
 }
 
 // GetOrderByUserID returns all orders owned by the given user.
@@ -119,23 +119,24 @@ func (o *OrderService) GetOrderByID(ctx context.Context,id uuid.UUID)(domain.Ord
 // non-existent user also yields an empty slice, not an error.
 //
 // Returns an error if the repository fails to load the orders.
-func (o *OrderService) GetOrderByUserID(ctx context.Context,id uuid.UUID)([]domain.Order,error){
-	orders,err:=o.repo.GetOrdersByUserID(ctx,id)
-	if err!=nil{
-		return nil,err
+func (o *OrderService) GetOrderByUserID(ctx context.Context, id uuid.UUID) ([]domain.Order, error) {
+	orders, err := o.repo.GetOrdersByUserID(ctx, id)
+	if err != nil {
+		return nil, err
 	}
-	return orders,nil
+	return orders, nil
 }
 
 // UpdateOrderPayload carries the input for [OrderService.UpdateOrder].
 //
 // Every field except [UpdateOrderPayload.ID] is optional: nil means "leave
-// unchanged". Non-nil pointers override the corresponding field in the
-// persisted order.
-type UpdateOrderPayload struct{
-	ID uuid.UUID
-	UserID *uuid.UUID
-	Status *string
+// unchanged". A zero [UpdateOrderPayload.UserID] and an empty
+// [UpdateOrderPayload.Status] also leave those fields unchanged; a non-nil
+// [UpdateOrderPayload.TotalCents] is applied even when it is zero.
+type UpdateOrderPayload struct {
+	ID         uuid.UUID
+	UserID     *uuid.UUID
+	Status     *string
 	TotalCents *int64
 }
 
@@ -149,16 +150,16 @@ type UpdateOrderPayload struct{
 //
 // Fields with a nil pointer are not modified.
 //
-// [domain.Order.UpdatedAt] is always set to the current time, regardless of
-// whether any field changed.
+// [domain.Order.UpdatedAt] is set to the current time, even if all optional
+// fields are omitted.
 //
-// Returns domain validation errors from [domain.ToStatus], or errors from the
-// repository if the update
-func (o *OrderService) UpdateOrder(ctx context.Context, payload UpdateOrderPayload) error{
-	now:=time.Now()
-	order:=domain.Order{ID:payload.ID,UpdatedAt: &now}
-	if raw:=DerefOrZero(payload.UserID);raw!=uuid.Nil()  {
-			order.UserID = raw
+// Returns [domain.ErrInvalidStatus] if the supplied status is invalid, or an
+// error from the repository if the update fails.
+func (o *OrderService) UpdateOrder(ctx context.Context, payload UpdateOrderPayload) error {
+	now := time.Now()
+	order := domain.Order{ID: payload.ID, UpdatedAt: &now}
+	if raw := DerefOrZero(payload.UserID); raw != uuid.Nil() {
+		order.UserID = raw
 	}
 	if payload.Status != nil && *payload.Status != "" {
 		status, err := domain.ToStatus(*payload.Status)
@@ -170,7 +171,7 @@ func (o *OrderService) UpdateOrder(ctx context.Context, payload UpdateOrderPaylo
 	if payload.TotalCents != nil {
 		order.TotalCents = *payload.TotalCents
 	}
-	if err:=o.repo.UpdateOrder(ctx,order);err!=nil{
+	if err := o.repo.UpdateOrder(ctx, order); err != nil {
 		return err
 	}
 	return nil
@@ -186,12 +187,12 @@ func (o *OrderService) UpdateOrder(ctx context.Context, payload UpdateOrderPaylo
 // [domain.OrderStatus].
 //
 // Returns errors from the repository if the update fails.
-func (o *OrderService) UpdateStatusOrder(ctx context.Context,orderID uuid.UUID,orderStatus string) error{
-	status,err:=domain.ToStatus(orderStatus)
-	if err!=nil{
+func (o *OrderService) UpdateStatusOrder(ctx context.Context, orderID uuid.UUID, orderStatus string) error {
+	status, err := domain.ToStatus(orderStatus)
+	if err != nil {
 		return err
 	}
-	if err:=o.repo.UpdateStatusOrder(ctx,orderID,status);err!=nil{
+	if err := o.repo.UpdateStatusOrder(ctx, orderID, status); err != nil {
 		return err
 	}
 	return nil
@@ -206,8 +207,8 @@ func (o *OrderService) UpdateStatusOrder(ctx context.Context,orderID uuid.UUID,o
 //
 // Returns errors from the repository if the deletion is refused (for example,
 // by a referential constraint).
-func (o *OrderService) DeleteOrder(ctx context.Context,orderID uuid.UUID) error{
-	if err:=o.repo.DeleteOrder(ctx,orderID);err!=nil{
+func (o *OrderService) DeleteOrder(ctx context.Context, orderID uuid.UUID) error {
+	if err := o.repo.DeleteOrder(ctx, orderID); err != nil {
 		return err
 	}
 	return nil

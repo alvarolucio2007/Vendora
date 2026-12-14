@@ -1,3 +1,5 @@
+// Package ports defines the outbound interfaces and shared data types used by
+// Vendora's application services.
 package ports
 
 import (

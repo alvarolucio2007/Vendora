@@ -1,3 +1,5 @@
+// Package platform contains infrastructure helpers shared by application
+// adapters.
 package platform
 
 import (
@@ -8,12 +10,19 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
+// PostgresQueryTimeout is the maximum duration allowed for a PostgreSQL query
+// issued through the repository adapters.
 const PostgresQueryTimeout time.Duration = 3 * time.Second
 
-// NewConn creates a new postgres connection pool with [*pgxpool.Pool].
+// NewConn creates and health-checks a PostgreSQL connection pool.
 //
-// Returns an error if parsing the configuration or creating the pool fails, or cannot connect to the database by the addr.
-// Returns an error if the [pgxpool.Pool] health ping fails.
+// addr is a PostgreSQL connection string. maxOpenConns, maxIdleConns, and
+// maxIdleTime configure the pool's maximum connections, minimum connections,
+// and maximum idle connection lifetime.
+//
+// Returns an error if the configuration is invalid, the pool cannot be
+// created, or the database health check fails. The pool is closed if the
+// health check fails.
 func NewConn(addr string, maxOpenConns, maxIdleConns int32, maxIdleTime time.Duration) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(addr)
 	if err != nil {
