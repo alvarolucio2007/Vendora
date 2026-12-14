@@ -9,17 +9,28 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/go-chi/chi/v5"
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
+
+// CreateOrderRequest defines model for CreateOrderRequest.
+type CreateOrderRequest struct {
+	Items      []OrderItem `json:"items"`
+	Status     string      `json:"status"`
+	TotalCents int         `json:"total_cents"`
+	UserId     string      `json:"user_id"`
+}
 
 // CreateUserRequest defines model for CreateUserRequest.
 type CreateUserRequest struct {
@@ -32,6 +43,32 @@ type CreateUserRequest struct {
 // ErrorResponse defines model for ErrorResponse.
 type ErrorResponse struct {
 	Error string `json:"error"`
+}
+
+// OrderItem defines model for OrderItem.
+type OrderItem struct {
+	ProductId      string `json:"product_id"`
+	ProductName    string `json:"product_name"`
+	Quantity       int    `json:"quantity"`
+	Sku            string `json:"sku"`
+	UnitPriceCents int    `json:"unit_price_cents"`
+}
+
+// OrderResponse defines model for OrderResponse.
+type OrderResponse struct {
+	CreatedAt  time.Time   `json:"created_at"`
+	Id         string      `json:"id"`
+	Items      []OrderItem `json:"items"`
+	Status     string      `json:"status"`
+	TotalCents int         `json:"total_cents"`
+	UserId     string      `json:"user_id"`
+}
+
+// UpdateOrderRequest defines model for UpdateOrderRequest.
+type UpdateOrderRequest struct {
+	Status     string `json:"status"`
+	TotalCents int    `json:"total_cents"`
+	UserId     string `json:"user_id"`
 }
 
 // UpdateUserRequest defines model for UpdateUserRequest.
@@ -53,6 +90,12 @@ type UserResponse struct {
 // RegisterUserJSONRequestBody defines body for RegisterUser for application/json ContentType.
 type RegisterUserJSONRequestBody = CreateUserRequest
 
+// AddOrderJSONRequestBody defines body for AddOrder for application/json ContentType.
+type AddOrderJSONRequestBody = CreateOrderRequest
+
+// EditOrderJSONRequestBody defines body for EditOrder for application/json ContentType.
+type EditOrderJSONRequestBody = UpdateOrderRequest
+
 // EditUserJSONRequestBody defines body for EditUser for application/json ContentType.
 type EditUserJSONRequestBody = UpdateUserRequest
 
@@ -61,6 +104,21 @@ type ServerInterface interface {
 
 	// (POST /auth/register)
 	RegisterUser(w http.ResponseWriter, r *http.Request)
+
+	// (POST /orders)
+	AddOrder(w http.ResponseWriter, r *http.Request)
+
+	// (GET /orders/user/{id})
+	GetOrdersUserId(w http.ResponseWriter, r *http.Request, id string)
+
+	// (DELETE /orders/{id})
+	DeleteOrder(w http.ResponseWriter, r *http.Request, id string)
+
+	// (GET /orders/{id})
+	GetOrderByID(w http.ResponseWriter, r *http.Request, id string)
+
+	// (PUT /orders/{id})
+	EditOrder(w http.ResponseWriter, r *http.Request, id string)
 
 	// (GET /user/email/{email})
 	GetUserEmailEmail(w http.ResponseWriter, r *http.Request, email string)
@@ -81,6 +139,31 @@ type Unimplemented struct{}
 
 // (POST /auth/register)
 func (_ Unimplemented) RegisterUser(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (POST /orders)
+func (_ Unimplemented) AddOrder(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (GET /orders/user/{id})
+func (_ Unimplemented) GetOrdersUserId(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (DELETE /orders/{id})
+func (_ Unimplemented) DeleteOrder(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (GET /orders/{id})
+func (_ Unimplemented) GetOrderByID(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (PUT /orders/{id})
+func (_ Unimplemented) EditOrder(w http.ResponseWriter, r *http.Request, id string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -118,6 +201,124 @@ func (siw *ServerInterfaceWrapper) RegisterUser(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RegisterUser(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddOrder operation middleware
+func (siw *ServerInterfaceWrapper) AddOrder(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddOrder(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOrdersUserId operation middleware
+func (siw *ServerInterfaceWrapper) GetOrdersUserId(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOrdersUserId(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteOrder operation middleware
+func (siw *ServerInterfaceWrapper) DeleteOrder(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteOrder(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOrderByID operation middleware
+func (siw *ServerInterfaceWrapper) GetOrderByID(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOrderByID(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EditOrder operation middleware
+func (siw *ServerInterfaceWrapper) EditOrder(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EditOrder(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -359,6 +560,21 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/user/email/{email}", wrapper.GetUserEmailEmail)
 	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/orders", wrapper.AddOrder)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/orders/{id}", wrapper.DeleteOrder)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/orders/{id}", wrapper.GetOrderByID)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/orders/{id}", wrapper.EditOrder)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/orders/user/{id}", wrapper.GetOrdersUserId)
+	})
 
 	return r
 }
@@ -416,6 +632,315 @@ func (response RegisterUser409JSONResponse) VisitRegisterUserResponse(w http.Res
 type RegisterUser500JSONResponse ErrorResponse
 
 func (response RegisterUser500JSONResponse) VisitRegisterUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddOrderRequestObject struct {
+	Body *AddOrderJSONRequestBody
+}
+
+type AddOrderResponseObject interface {
+	VisitAddOrderResponse(w http.ResponseWriter) error
+}
+
+type AddOrder201JSONResponse string
+
+func (response AddOrder201JSONResponse) VisitAddOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddOrder400JSONResponse ErrorResponse
+
+func (response AddOrder400JSONResponse) VisitAddOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddOrder409JSONResponse ErrorResponse
+
+func (response AddOrder409JSONResponse) VisitAddOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddOrder500JSONResponse ErrorResponse
+
+func (response AddOrder500JSONResponse) VisitAddOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOrdersUserIdRequestObject struct {
+	Id string `json:"id"`
+}
+
+type GetOrdersUserIdResponseObject interface {
+	VisitGetOrdersUserIdResponse(w http.ResponseWriter) error
+}
+
+type GetOrdersUserId200JSONResponse []OrderResponse
+
+func (response GetOrdersUserId200JSONResponse) VisitGetOrdersUserIdResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOrdersUserId400JSONResponse ErrorResponse
+
+func (response GetOrdersUserId400JSONResponse) VisitGetOrdersUserIdResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOrdersUserId500JSONResponse ErrorResponse
+
+func (response GetOrdersUserId500JSONResponse) VisitGetOrdersUserIdResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOrderRequestObject struct {
+	Id string `json:"id"`
+}
+
+type DeleteOrderResponseObject interface {
+	VisitDeleteOrderResponse(w http.ResponseWriter) error
+}
+
+type DeleteOrder204Response struct {
+}
+
+func (response DeleteOrder204Response) VisitDeleteOrderResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteOrder400JSONResponse ErrorResponse
+
+func (response DeleteOrder400JSONResponse) VisitDeleteOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOrder404JSONResponse ErrorResponse
+
+func (response DeleteOrder404JSONResponse) VisitDeleteOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOrder500JSONResponse ErrorResponse
+
+func (response DeleteOrder500JSONResponse) VisitDeleteOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOrderByIDRequestObject struct {
+	Id string `json:"id"`
+}
+
+type GetOrderByIDResponseObject interface {
+	VisitGetOrderByIDResponse(w http.ResponseWriter) error
+}
+
+type GetOrderByID200JSONResponse OrderResponse
+
+func (response GetOrderByID200JSONResponse) VisitGetOrderByIDResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOrderByID400JSONResponse ErrorResponse
+
+func (response GetOrderByID400JSONResponse) VisitGetOrderByIDResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOrderByID404JSONResponse ErrorResponse
+
+func (response GetOrderByID404JSONResponse) VisitGetOrderByIDResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOrderByID500JSONResponse ErrorResponse
+
+func (response GetOrderByID500JSONResponse) VisitGetOrderByIDResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EditOrderRequestObject struct {
+	Id   string `json:"id"`
+	Body *EditOrderJSONRequestBody
+}
+
+type EditOrderResponseObject interface {
+	VisitEditOrderResponse(w http.ResponseWriter) error
+}
+
+type EditOrder204Response struct {
+}
+
+func (response EditOrder204Response) VisitEditOrderResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type EditOrder400JSONResponse ErrorResponse
+
+func (response EditOrder400JSONResponse) VisitEditOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EditOrder404JSONResponse ErrorResponse
+
+func (response EditOrder404JSONResponse) VisitEditOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EditOrder409JSONResponse ErrorResponse
+
+func (response EditOrder409JSONResponse) VisitEditOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EditOrder500JSONResponse ErrorResponse
+
+func (response EditOrder500JSONResponse) VisitEditOrderResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -692,6 +1217,21 @@ type StrictServerInterface interface {
 	// (POST /auth/register)
 	RegisterUser(ctx context.Context, request RegisterUserRequestObject) (RegisterUserResponseObject, error)
 
+	// (POST /orders)
+	AddOrder(ctx context.Context, request AddOrderRequestObject) (AddOrderResponseObject, error)
+
+	// (GET /orders/user/{id})
+	GetOrdersUserId(ctx context.Context, request GetOrdersUserIdRequestObject) (GetOrdersUserIdResponseObject, error)
+
+	// (DELETE /orders/{id})
+	DeleteOrder(ctx context.Context, request DeleteOrderRequestObject) (DeleteOrderResponseObject, error)
+
+	// (GET /orders/{id})
+	GetOrderByID(ctx context.Context, request GetOrderByIDRequestObject) (GetOrderByIDResponseObject, error)
+
+	// (PUT /orders/{id})
+	EditOrder(ctx context.Context, request EditOrderRequestObject) (EditOrderResponseObject, error)
+
 	// (GET /user/email/{email})
 	GetUserEmailEmail(ctx context.Context, request GetUserEmailEmailRequestObject) (GetUserEmailEmailResponseObject, error)
 
@@ -768,6 +1308,154 @@ func (sh *strictHandler) RegisterUser(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RegisterUserResponseObject); ok {
 		if err := validResponse.VisitRegisterUserResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddOrder operation middleware
+func (sh *strictHandler) AddOrder(w http.ResponseWriter, r *http.Request) {
+	var request AddOrderRequestObject
+
+	var body AddOrderJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AddOrder(ctx, request.(AddOrderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddOrder")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddOrderResponseObject); ok {
+		if err := validResponse.VisitAddOrderResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetOrdersUserId operation middleware
+func (sh *strictHandler) GetOrdersUserId(w http.ResponseWriter, r *http.Request, id string) {
+	var request GetOrdersUserIdRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetOrdersUserId(ctx, request.(GetOrdersUserIdRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetOrdersUserId")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetOrdersUserIdResponseObject); ok {
+		if err := validResponse.VisitGetOrdersUserIdResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteOrder operation middleware
+func (sh *strictHandler) DeleteOrder(w http.ResponseWriter, r *http.Request, id string) {
+	var request DeleteOrderRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteOrder(ctx, request.(DeleteOrderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteOrder")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteOrderResponseObject); ok {
+		if err := validResponse.VisitDeleteOrderResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetOrderByID operation middleware
+func (sh *strictHandler) GetOrderByID(w http.ResponseWriter, r *http.Request, id string) {
+	var request GetOrderByIDRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetOrderByID(ctx, request.(GetOrderByIDRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetOrderByID")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetOrderByIDResponseObject); ok {
+		if err := validResponse.VisitGetOrderByIDResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// EditOrder operation middleware
+func (sh *strictHandler) EditOrder(w http.ResponseWriter, r *http.Request, id string) {
+	var request EditOrderRequestObject
+
+	request.Id = id
+
+	var body EditOrderJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.EditOrder(ctx, request.(EditOrderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EditOrder")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(EditOrderResponseObject); ok {
+		if err := validResponse.VisitEditOrderResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -891,17 +1579,22 @@ func (sh *strictHandler) EditUser(w http.ResponseWriter, r *http.Request, id str
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"7Fdfb9M+FP0q0f39HqMmhSFB3thWUCWE0KbxMu3BxLetp8T2rm8GVZXvjmx33dKEAVopCNqXpNf37/Hx",
-	"kbOC0tTWaNTsoFiBKxdYi/B6QigYLxzSGd406NgbLRmLxAqDS2ln/lGLL+9Qz3kBxXicQq30w7+8tAgF",
-	"OCal59CmgLVQlY+bGaoFQ7G2DLhqUaP37C1Y4dxnQ7KTZmPs9PCyl7dNgfCmUYQSistYJN008SCLn+9q",
-	"E24+XWPJvvqEyNAZOmu0wz4s6JcH2t6qG92G8l9Y+fdC35/W4SNgPnHQ3oqSg+ZvjLu1ZUrC2jWS465Q",
-	"fxN9pNIzE3IqrvzaR9TSkEhef5hCCrdIThkNBeSjfDT2TRiLWlgFBTwf5aM8kJEXAYZMNLzICOfKMQZy",
-	"WRN54cESrIyeSijgbO3hQYXYPDo+NnIZwDSaUYcwYW2lyhCYXTuj70+/f/ufcAYF/Jfdy0MWV13WF4a2",
-	"ixNTg8EQ9zT0/ywf/1QD2/vQpiDRlaQsR9B8/SS2Ij12R3m+swm753ug+LGQyWZ4X/vV/mqfGD2rVDw6",
-	"L/Y59FQzkhZVco50i5SEAO/YppA1DikLhyFbhUfr681xgKJvkf3mTbzXZCO6JGpkJAfF5QqUDprCi7vj",
-	"di9UXZqlj1DmqkfB3YHV0awBrM6bskTnfj8xj/ZX+73h5I1ptPwDmblSMhBSYoWMfU6eBvtaNL9PRiWf",
-	"yMSj2MzDIWILMnGROrOmqpYH/uyl8jZt0keF63g5Pd0PSw569Y/pVQq2GSDeRCr+pdq0+0ti/xPmhy6J",
-	"A7oYMx10UcvDVdP/vg4A",
+	"7Fhdb9s2FP0rArdHLVK2DNj01jReYWDYhgTdS1EYrHhts5NIhrzqZhj+7wMpWZYsynawWHFW5SU2eXk/",
+	"Dg8Pr7kmqcyVFCDQkGRNTLqEnLqPbzVQhN81A30PjwUYtKNKSwUaOTgbjpC3P3yrYU4S8k208xtVTiPn",
+	"a4qQk01IcKWAJIRqTVf2u0GKhXNRzRjUXCycqUSazdJtjjkXPC9yksS1Fy4QFqCtcWFAzzjzONqERMNj",
+	"wTUwknwgnJGddR2/HS2sCvtYR5KfPkOKNlCJz3tzAJ5Uze2/nP7zK4gFLklyfR3a/JtfO+VCTnlm182l",
+	"zimSpBrxmAqagxcyRY35W2rWclMPtnL4KTwClAsS1kk0vNj6fNBMtJb6HoySwkAXFrDTxzeoNPP53xGp",
+	"41tpyYoU/QwI6+le4B4LKpDjqjHZIJf5q/CuKgTHmdI8hdNo6qNiI/O9PMu4jdw8AXth6t+G1BGYzSi2",
+	"WMIownfIXdxOoT2wvogODHT2wyZQPpjfK3ZUKAdXtyPF9dfxPxW0brXm4Nn4b4Weem56yvWxtVICm9g2",
+	"UHcT7Uou5tL55JjZuT9BMKlp8OaPKQnJF9CGS0ESEl/FV9c2CalAUMVJQn64iq9iJ/G4dDBEtMBlpGHB",
+	"DYKTbCVLXliwKHIppowk5L6ysKCSMnkweCuZ09FUCgThllGlMp66hdFnI8Wu5zgmGt3rdtPGCXUBbqDc",
+	"U5f/9/H1kxLY34dNSBiYVHOFJWg2flCmwix2N3H8bBW2b01P8FvKgrp4G/vn4WK/lWKe8fLo/Dhk0VOB",
+	"oAXNggfQX0AHboE13IQkklZ0TT8v3zDmdPmsnGwp/6Zi5TlJ6AKOLLwwFkb2yo3WnG1stAW4lNpe3gEG",
+	"pXHwaRVY+2B6R8I90r4DdDtsrNhMXTdINc0BHdU/rAkX7u7D5fZaSMoroq2F4QFKfexQ9GlYnt7m7UDd",
+	"b/W6ID8UaQrGvDSjL45YW04xyAChq3J3bnwrdAOQ5aZL7TIHFphyD+dFlq1eXppuhov9m8TgF1kINjiF",
+	"9pkTbsXHLyu3q+ndMDR5Pgz2pORipeMrYVyvaIVEFR7qTRjH88rT8/d2nl/13t7Oo4XlUhY8jFo4Noj2",
+	"HnedofvNHq3dv2aL2FFp2/ZNrNWkfnE9dmS27ymXodatp5VRrC9VrGtmntZfVm87Y3s5tpcHhOs1dpej",
+	"Xr325vKs2nSu3vLJb9kHWs1RF8dW0/79OwA=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
