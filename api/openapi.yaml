@@ -3,6 +3,41 @@ info:
     version: 0.0.1
     title: Vendora API
 paths:
+    /auth/login:
+        post:
+            operationId: Login
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/LoginUserRequest"
+            responses:
+                "201":
+                    description: "User logged in sucessfully"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/LoginUserResponse"
+                "400":
+                    description: "Bad request"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "401":
+                    description: Unauthorized
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "500":
+                    description: Internal Server Error
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+
     /auth/register:
         post:
             operationId: Register User
@@ -344,6 +379,17 @@ components:
             required: [error]
             properties:
                 error: { type: string }
+        LoginUserRequest:
+            type: object
+            required: [email, password]
+            properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password, minLength: 8 }
+        LoginUserResponse:
+            type: object
+            required: [token]
+            properties:
+                token: { type: string }
         CreateUserRequest:
             type: object
             required: [name, email, password, cpf]
