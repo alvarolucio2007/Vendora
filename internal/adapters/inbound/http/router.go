@@ -39,7 +39,7 @@ func (h *ServerHandler) Mount() http.Handler{
 			return httprate.CanonicalizeIP(middleware.GetClientIP(r.Context())), nil
 		}))
 		r.Use(middleware.RequestSize(1024 * 1024))
-		swagger, err := oapi.GetSwagger()
+		swagger, err := oapi.GetSpec()
 		if err != nil {
 			panic(err)
 		}
