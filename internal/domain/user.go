@@ -26,6 +26,7 @@ var (
 	ErrInvalidCredentials = errors.New("invalid credentials")
 	// ErrNotFound indicates that the resource was not found.
 	ErrNotFound = errors.New("not found")
+	ErrUnauthorized = errors.New("unauthorized")
 
 	reNonDigits = regexp.MustCompile(`\D`)
 )
