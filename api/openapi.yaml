@@ -2,10 +2,56 @@ openapi: "3.0.0"
 info:
     version: 0.0.1
     title: Vendora API
+tags:
+    - name: Auth
+      description: Authentication and registration
+    - name: Users
+      description: User management
+    - name: Orders
+      description: Order management
 paths:
+    /auth/login:
+        post:
+            tags:
+                - Auth
+            operationId: Login
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/LoginUserRequest"
+            responses:
+                "201":
+                    description: "User logged in sucessfully"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/LoginUserResponse"
+                "400":
+                    description: "Bad request"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "401":
+                    description: Unauthorized
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "500":
+                    description: Internal Server Error
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+
     /auth/register:
         post:
-            operationId: Register User
+            tags:
+                - Auth
+            operationId: RegisterUser
             requestBody:
                 required: true
                 content:
@@ -24,6 +70,13 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
+
+                "401":
+                    description: "Unauthorized"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
                 "409":
                     description: Conflict
                     content:
@@ -36,9 +89,14 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
+
     /user/{id}:
         get:
-            operationId: "Get user by ID"
+            tags:
+                - Users
+            security:
+                - BearerAuth: []
+            operationId: GetUserByID
             parameters:
                 - name: id
                   in: path
@@ -57,6 +115,19 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
+
+                "401":
+                    description: "Unauthorized"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "403":
+                    description: "Unauthorized"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
                 "404":
                     description: "Not Found"
                     content:
@@ -70,7 +141,11 @@ paths:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
         put:
-            operationId: "Edit User"
+            tags:
+                - Users
+            security:
+                - BearerAuth: []
+            operationId: EditUser
             parameters:
                 - name: id
                   in: path
@@ -91,6 +166,13 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
+
+                "401":
+                    description: "Unauthorized"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
                 "404":
                     description: Not Found
                     content:
@@ -110,7 +192,11 @@ paths:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
         delete:
-            operationId: "Delete User"
+            tags:
+                - Users
+            security:
+                - BearerAuth: []
+            operationId: DeleteUser
             parameters:
                 - name: id
                   in: path
@@ -121,6 +207,13 @@ paths:
                     description: "Deleted successfully"
                 "400":
                     description: "Bad Request"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+
+                "401":
+                    description: "Unauthorized"
                     content:
                         application/json:
                             schema:
@@ -140,6 +233,11 @@ paths:
 
     /user/email/{email}:
         get:
+            tags:
+                - Users
+            security:
+                - BearerAuth: []
+            operationId: GetUserEmailEmail
             parameters:
                 - name: email
                   in: path
@@ -158,6 +256,13 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
+
+                "401":
+                    description: "Unauthorized"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
                 "404":
                     description: "Not Found"
                     content:
@@ -170,9 +275,14 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
+
     /orders:
         post:
-            operationId: "Add Order"
+            tags:
+                - Orders
+            security:
+                - BearerAuth: []
+            operationId: AddOrder
             requestBody:
                 content:
                     application/json:
@@ -190,6 +300,13 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
+
+                "401":
+                    description: "Unauthorized"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
                 "409":
                     description: "Conflict"
                     content:
@@ -202,9 +319,14 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
+
     /orders/{id}:
         get:
-            operationId: "Get order by ID"
+            tags:
+                - Orders
+            security:
+                - BearerAuth: []
+            operationId: GetOrderByID
             parameters:
                 - name: id
                   in: path
@@ -223,6 +345,13 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
+
+                "401":
+                    description: "Unauthorized"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
                 "404":
                     description: "Not Found"
                     content:
@@ -236,7 +365,11 @@ paths:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
         put:
-            operationId: "Edit Order"
+            tags:
+                - Orders
+            security:
+                - BearerAuth: []
+            operationId: EditOrder
             parameters:
                 - name: id
                   in: path
@@ -252,6 +385,13 @@ paths:
                     description: "Updated Successfully"
                 "400":
                     description: Bad Request
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+
+                "401":
+                    description: "Unauthorized"
                     content:
                         application/json:
                             schema:
@@ -275,7 +415,11 @@ paths:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
         delete:
-            operationId: "Delete Order"
+            tags:
+                - Orders
+            security:
+                - BearerAuth: []
+            operationId: DeleteOrder
             parameters:
                 - name: id
                   in: path
@@ -286,6 +430,12 @@ paths:
                     description: "Deleted successfully"
                 "400":
                     description: "Bad Request"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "401":
+                    description: "Unauthorized"
                     content:
                         application/json:
                             schema:
@@ -305,7 +455,12 @@ paths:
 
     /orders/user/{id}:
         get:
+            tags:
+                - Orders
+            security:
+                - BearerAuth: []
             description: "Get orders by user ID"
+            operationId: GetOrdersUserId
             parameters:
                 - name: id
                   in: path
@@ -317,15 +472,17 @@ paths:
                     content:
                         application/json:
                             schema:
-                                {
-                                    type: array,
-                                    items:
-                                        {
-                                            $ref: "#/components/schemas/OrderResponse",
-                                        },
-                                }
+                                type: array
+                                items:
+                                    $ref: "#/components/schemas/OrderResponse"
                 "400":
                     description: "Bad Request"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "401":
+                    description: "Unauthorized"
                     content:
                         application/json:
                             schema:
@@ -336,14 +493,29 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
-
 components:
+    securitySchemes:
+        BearerAuth:
+            type: http
+            scheme: bearer
+            bearerFormat: PASETO
     schemas:
         ErrorResponse:
             type: object
             required: [error]
             properties:
                 error: { type: string }
+        LoginUserRequest:
+            type: object
+            required: [email, password]
+            properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password, minLength: 8 }
+        LoginUserResponse:
+            type: object
+            required: [token]
+            properties:
+                token: { type: string }
         CreateUserRequest:
             type: object
             required: [name, email, password, cpf]
