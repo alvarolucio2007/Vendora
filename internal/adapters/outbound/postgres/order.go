@@ -47,7 +47,8 @@ func NewOrderRepo(pool *pgxpool.Pool) *OrderRepo {
 // INSERT does not touch the updated_at column, so the value returned by
 // [OrderRepo.GetOrderByID] will be nil until [OrderRepo.UpdateOrder] is called.
 //
-// Returns DB errors if the query fails.
+// Returns translated domain errors for recognized constraint violations and
+// other database errors if the query fails.
 func (o *OrderRepo) CreateOrder(ctx context.Context, order domain.Order) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
@@ -119,8 +120,6 @@ func (o *OrderRepo) DeleteOrder(ctx context.Context, orderID uuid.UUID) error {
 // non-nil slice, empty when the order has no items.
 //
 // Can return [domain.ErrOrderNotFound] when no order matches orderID.
-// Can return [domain.ErrItemsNotFound] when the order exists but its items
-// cannot be fetched (unexpected, since items are optional).
 // Can return [domain.ErrInvalidStatus] if the stored status string is unknown.
 //
 // Returns other DB errors if the query fails.
@@ -220,16 +219,17 @@ func (o *OrderRepo) GetOrdersByUserID(ctx context.Context, userID uuid.UUID) ([]
 // not touched by this method; use [OrderRepo.CreateOrder] to persist items on
 // creation.
 //
-// The underlying SQL uses zero values as "leave unchanged" sentinels for the
-// user ID, status string, and total. Note that [domain.OrderStatus.String]
-// maps its zero value to "pending", so callers should use
-// [OrderRepo.UpdateStatusOrder] when explicitly changing an order's status.
+// The underlying SQL treats a zero user ID and an empty status string as
+// "leave unchanged". In this method, [domain.OrderStatus.String] maps the
+// zero status to "pending", so a zero status updates the row to pending.
+// TotalCents is always written, including when it is zero.
 //
-// [domain.Order.UpdatedAt] is always written to the updated_at column.
+// The supplied [domain.Order.UpdatedAt] is written to the updated_at column.
 //
-// Can return [domain.ErrOrderNotFound] if no order matches [domain.Order.ID].
-// Returns other DB errors if the query fails, including foreign key violations
-// when [domain.Order.UserID] does not reference an existing user.
+// The query does not report whether a row matched [domain.Order.ID], so a
+// missing order is not returned as [domain.ErrOrderNotFound].
+// Returns translated domain errors for recognized constraint violations and
+// other database errors if the query fails.
 func (o *OrderRepo) UpdateOrder(ctx context.Context, order domain.Order) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
@@ -250,8 +250,10 @@ func (o *OrderRepo) UpdateOrder(ctx context.Context, order domain.Order) error {
 // UpdateStatusOrder updates only the status column of the order identified by
 // orderID. Other columns, including updated_at, are left untouched.
 //
-// Can return [domain.ErrOrderNotFound] if no order matches orderID.
-// Returns other DB errors if the query fails.
+// Does not report an error if no order matches orderID because the query does
+// not check the number of affected rows.
+// Returns translated domain errors for recognized constraint violations and
+// other database errors if the query fails.
 func (o *OrderRepo) UpdateStatusOrder(ctx context.Context, orderID uuid.UUID, orderStatus domain.OrderStatus) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()

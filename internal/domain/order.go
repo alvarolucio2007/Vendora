@@ -37,8 +37,13 @@ var (
 	// order.
 	ErrItemsNotFound = errors.New("item not found")
 
+	// ErrUserNotFound indicates that an order references a user that does not
+	// exist.
 	ErrUserNotFound = errors.New("user not found")
-	ErrConflict =errors.New("Conflict")
+	// ErrConflict indicates that an order violates a uniqueness constraint.
+	ErrConflict = errors.New("Conflict")
+	// ErrInvalidInput indicates that order input violates a database or domain
+	// constraint.
 	ErrInvalidInput = errors.New("invalid input")
 )
 
@@ -82,7 +87,7 @@ func (s OrderStatus) String() string {
 	}
 }
 
-// ToStatus converts a database status string into an [OrderStatus].
+// ToStatus converts a serialized status string into an [OrderStatus].
 //
 // Returns [ErrInvalidStatus] if status is not one of "pending", "paid",
 // "cancelled" or "failed". On error, the returned [OrderStatus] is

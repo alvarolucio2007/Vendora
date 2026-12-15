@@ -42,9 +42,11 @@ type UserService struct {
 // NewUserService wires the outbound ports required by [UserService] into a
 // ready-to-use instance.
 //
-// All three dependencies are expected to be non-nil; passing a nil
-// [ports.UserRepository], [ports.Hasher], or [ports.Authenticator] does not
-// fail construction and will panic when invoked.
+// All three dependencies are mandatory: a nil [ports.UserRepository],
+// [ports.Hasher] or [ports.Authenticator] yields a service that panics on the
+// first method call that needs the missing port. Construction does not validate
+// the arguments; validation is deferred until use time so the
+// composition root can decide how to report misconfiguration.
 func NewUserService(repo ports.UserRepository, hasher ports.Hasher, auth ports.Authenticator) *UserService {
 	return &UserService{repo: repo, hasher: hasher, auth: auth}
 }
@@ -176,7 +178,8 @@ type UpdateUserPayload struct {
 // Can return domain validation errors from [domain.ParseCPF] and
 // [domain.ParseEmail].
 //
-// Can return [domain.ErrInvalidName] when the resulting name is blank.
+// Can return [domain.ErrInvalidName] when a supplied name contains only
+// whitespace.
 // Can return [domain.ErrEmailAlreadyExists] or [domain.ErrCPFAlreadyExists]
 // when the update violates a uniqueness constraint.
 //

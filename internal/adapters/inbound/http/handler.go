@@ -15,8 +15,8 @@ import (
 
 var _ oapi.StrictServerInterface = (*ServerHandler)(nil)
 
-// ServerHandler implements [oapi.StrictServerInterface] by delegating user and
-// order operations to application services and holding an authenticator.
+// ServerHandler implements the generated strict HTTP API by delegating user
+// and order operations to the application services.
 type ServerHandler struct {
 	userService  service.UserService
 	orderService service.OrderService
@@ -29,19 +29,19 @@ func NewServerHandler(userService service.UserService, orderService service.Orde
 	return &ServerHandler{userService: userService, orderService: orderService, authenticator: authenticator}
 }
 
-// AddOrder implements [oapi.StrictServerInterface] by creating an order and its
+// AddOrder implements [StrictServerInterface] by creating an order and its
 // items from the request body.
 //
-// Returns a 400 response for an invalid UUID, invalid input, or invalid
-// status; a 409 response for a conflict; and a 201 response containing the
-// new order ID on success. Other service errors produce a 500 response and
-// are also returned as Go errors.
+// Returns a 400 response for an invalid UUID, input, or status, a 409
+// response for a conflict, and a 201 response containing the new order ID on
+// success. Other service errors produce a 500 response and are also returned
+// as Go errors.
 func (s *ServerHandler) AddOrder(ctx context.Context, request oapi.AddOrderRequestObject) (oapi.AddOrderResponseObject, error) {
-	orderItems := make([]service.CreateOrderItemPayload, 0, len(request.Body.Items))
-	for _, item := range request.Body.Items {
-		productIdUUID, err := uuid.Parse(item.ProductId)
-		if err != nil {
-			return oapi.AddOrder400JSONResponse{Error: err.Error()}, nil
+	orderItems:=make([]service.CreateOrderItemPayload,0,len(request.Body.Items))
+	for _,item:=range request.Body.Items{
+		productIdUUID,err:=uuid.Parse(item.ProductId)
+		if err!=nil{
+			return oapi.AddOrder400JSONResponse{Error: err.Error()},nil
 		}
 		orderItem := service.CreateOrderItemPayload{ProductID: productIdUUID, ProductName: item.ProductName, SKU: item.Sku, Quantity: int32(item.Quantity), UnitPriceCents: int64(item.UnitPriceCents)}
 		orderItems = append(orderItems, orderItem)
@@ -67,17 +67,18 @@ func (s *ServerHandler) AddOrder(ctx context.Context, request oapi.AddOrderReque
 	return oapi.AddOrder201JSONResponse(id.String()), nil
 }
 
-// DeleteOrder implements [oapi.StrictServerInterface] by deleting the order
+// DeleteOrder implements [StrictServerInterface] by deleting the order
 // identified by the request ID.
 //
 // Returns a 400 response for an invalid UUID, a 404 response if the service
-// reports [domain.ErrNotFound], a 500 response for other service errors, and
-// a 204 response on success. Service errors are represented by response
-// objects rather than returned as Go errors.
+// returns [domain.ErrNotFound], and a 204 response when deletion succeeds.
+// Other service errors, including [domain.ErrOrderNotFound], produce a 500
+// response. Errors are represented by response objects rather than returned
+// as Go errors.
 func (s *ServerHandler) DeleteOrder(ctx context.Context, request oapi.DeleteOrderRequestObject) (oapi.DeleteOrderResponseObject, error) {
-	orderUUID, err := uuid.Parse(request.Id)
-	if err != nil {
-		return oapi.DeleteOrder400JSONResponse{Error: err.Error()}, nil
+	orderUUID,err:=uuid.Parse(request.Id)
+	if err!=nil{
+		return oapi.DeleteOrder400JSONResponse{Error: err.Error()},nil
 	}
 	if err := s.orderService.DeleteOrder(ctx, orderUUID); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
@@ -88,18 +89,18 @@ func (s *ServerHandler) DeleteOrder(ctx context.Context, request oapi.DeleteOrde
 	return oapi.DeleteOrder204Response{}, nil
 }
 
-// EditOrder implements [oapi.StrictServerInterface] by updating the order
-// identified by the request ID with the supplied fields.
+// EditOrder implements [StrictServerInterface] by applying the request fields
+// to the order identified by its ID.
 //
-// Returns a 400 response for an invalid order or user UUID or an invalid
-// status, a 404 response if the service reports [domain.ErrNotFound], a 500
-// response for other service errors, and a 204 response on success. Service
-// errors are represented by response objects rather than returned as Go
-// errors.
+// Returns a 400 response for an invalid UUID or status, a 404 response if
+// the service returns [domain.ErrNotFound], and a 204 response on success.
+// Other service errors, including [domain.ErrOrderNotFound], produce a 500
+// response. Errors are represented by response objects rather than returned
+// as Go errors.
 func (s *ServerHandler) EditOrder(ctx context.Context, request oapi.EditOrderRequestObject) (oapi.EditOrderResponseObject, error) {
-	orderUUID, err := uuid.Parse(request.Id)
-	if err != nil {
-		return oapi.EditOrder400JSONResponse{Error: err.Error()}, nil
+	orderUUID,err:=uuid.Parse(request.Id)
+	if err!=nil{
+		return oapi.EditOrder400JSONResponse{Error: err.Error()},nil
 	}
 	cents := int64(request.Body.TotalCents)
 	payload := service.UpdateOrderPayload{
@@ -128,17 +129,18 @@ func (s *ServerHandler) EditOrder(ctx context.Context, request oapi.EditOrderReq
 	return oapi.EditOrder204Response{}, nil
 }
 
-// GetOrderByID implements [oapi.StrictServerInterface] by returning the order
+// GetOrderByID implements [StrictServerInterface] by returning the order
 // identified by the request ID, including its items.
 //
 // Returns a 400 response for an invalid UUID, a 404 response if the service
-// reports [domain.ErrNotFound], a 500 response for other service errors, and
-// a 200 response containing the order on success. Service errors are
-// represented by response objects rather than returned as Go errors.
+// returns [domain.ErrNotFound], and a 200 response containing the order on
+// success. Other service errors, including [domain.ErrOrderNotFound], produce
+// a 500 response. Errors are represented by response objects rather than
+// returned as Go errors.
 func (s *ServerHandler) GetOrderByID(ctx context.Context, request oapi.GetOrderByIDRequestObject) (oapi.GetOrderByIDResponseObject, error) {
-	idUUID, err := uuid.Parse(request.Id)
-	if err != nil {
-		return oapi.GetOrderByID400JSONResponse{Error: err.Error()}, nil
+	idUUID,err:=uuid.Parse(request.Id)
+	if err!=nil{
+		return oapi.GetOrderByID400JSONResponse{Error: err.Error()},nil
 	}
 	order, err := s.orderService.GetOrderByID(ctx, idUUID)
 	if err != nil {
@@ -168,13 +170,14 @@ func (s *ServerHandler) GetOrderByID(ctx context.Context, request oapi.GetOrderB
 	}, nil
 }
 
-// GetOrdersUserId implements [oapi.StrictServerInterface] by returning the orders
+// GetOrdersUserId implements [StrictServerInterface] by returning the orders
 // associated with the request user ID.
 //
 // Returns a 400 response for an invalid UUID, a 500 response if the service
 // cannot load the orders, and a 200 response containing the orders on
-// success. A user with no orders receives an empty list. Service errors are
-// represented by response objects rather than returned as Go errors.
+// success. The PostgreSQL service does not load order items in this query, so
+// each returned order has an empty item list. Errors are represented by
+// response objects rather than returned as Go errors.
 func (s *ServerHandler) GetOrdersUserId(ctx context.Context, request oapi.GetOrdersUserIdRequestObject) (oapi.GetOrdersUserIdResponseObject, error) {
 	idUUID, err := uuid.Parse(request.Id)
 	if err != nil {
@@ -213,9 +216,10 @@ func (s *ServerHandler) GetOrdersUserId(ctx context.Context, request oapi.GetOrd
 // identified by the request ID.
 //
 // Returns a 400 response for an invalid UUID, a 404 response if the service
-// reports [domain.ErrNotFound], a 500 response for other service errors, and
-// a 204 response on success. Service errors are represented by response
-// objects rather than returned as Go errors.
+// returns [domain.ErrNotFound], a 204 response when deletion succeeds, and a
+// 500 response for other service errors. The PostgreSQL repository treats a
+// missing user as a successful no-op, so deleting one returns 204. Errors are
+// represented by response objects rather than returned as Go errors.
 func (s *ServerHandler) DeleteUser(ctx context.Context, request oapi.DeleteUserRequestObject) (oapi.DeleteUserResponseObject, error) {
 	id := request.Id
 	idUUID, err := uuid.Parse(id)
@@ -235,10 +239,12 @@ func (s *ServerHandler) DeleteUser(ctx context.Context, request oapi.DeleteUserR
 // partial update to the user identified by the request ID.
 //
 // Returns a 400 response for an invalid UUID or invalid CPF/email, a 404
-// response if the service reports [domain.ErrNotFound], a 409 response for
-// duplicate CPF or email, a 500 response for other service errors, and a 204
-// response on success. Service errors are represented by response objects
-// rather than returned as Go errors.
+// response if the service returns [domain.ErrNotFound], a 409 response for
+// duplicate CPF or email, and a 204 response on success. Other service errors
+// produce a 500 response. The PostgreSQL repository does not report a missing
+// row from its update query, so an update to a missing user may return 204.
+// Errors are represented by response objects rather than returned as Go
+// errors.
 func (s *ServerHandler) EditUser(ctx context.Context, request oapi.EditUserRequestObject) (oapi.EditUserResponseObject, error) {
 	userIDUUID, err := uuid.Parse(request.Id)
 	if err != nil {
@@ -270,9 +276,9 @@ func (s *ServerHandler) EditUser(ctx context.Context, request oapi.EditUserReque
 // identified by the request ID.
 //
 // Returns a 400 response for an invalid UUID, a 404 response if the service
-// reports [domain.ErrNotFound], a 500 response for other service errors, and
-// a 200 response with the user on success. Service errors are represented by
-// response objects rather than returned as Go errors.
+// returns [domain.ErrNotFound], a 500 response for other service errors, and
+// a 200 response with the user on success. Errors are represented by response
+// objects rather than returned as Go errors.
 func (s *ServerHandler) GetUserByID(ctx context.Context, request oapi.GetUserByIDRequestObject) (oapi.GetUserByIDResponseObject, error) {
 	idUUID, err := uuid.Parse(request.Id)
 	if err != nil {
@@ -292,9 +298,9 @@ func (s *ServerHandler) GetUserByID(ctx context.Context, request oapi.GetUserByI
 // matching the request email address.
 //
 // Returns a 400 response for an invalid email, a 404 response if the service
-// reports [domain.ErrNotFound], a 500 response for other service errors, and
-// a 200 response with the user on success. Service errors are represented by
-// response objects rather than returned as Go errors.
+// returns [domain.ErrNotFound], a 500 response for other service errors, and
+// a 200 response with the user on success. Errors are represented by response
+// objects rather than returned as Go errors.
 func (s *ServerHandler) GetUserEmailEmail(ctx context.Context, request oapi.GetUserEmailEmailRequestObject) (oapi.GetUserEmailEmailResponseObject, error) {
 	user, err := s.userService.GetByEmail(ctx, request.Email)
 	if err != nil {

@@ -50,7 +50,7 @@ type UserRepository interface {
 	// mapped to [domain.User], or if the context is done.
 	GetByEmail(ctx context.Context, email string) (domain.User, error)
 
-	// Update replaces the mutable fields of an existing user.
+	// Update modifies the mutable fields of an existing user.
 	//
 	// The user is identified by [domain.User.ID]. Fields updated by this
 	// method are implementation-defined, but at minimum
@@ -61,8 +61,11 @@ type UserRepository interface {
 	// Can return [domain.ErrEmailAlreadyExists].
 	// Can return [domain.ErrCPFAlreadyExists].
 	//
-	// Returns an error if the user does not exist, if the update is refused
-	// for any other reason, or if the context is done.
+	// Whether a missing user is reported as an error is adapter-specific; a
+	// successful call does not necessarily prove that a row was updated.
+	//
+	// Returns an error if the update is refused for any other reason or if
+	// the context is done.
 	Update(ctx context.Context, user domain.User) error
 
 	// Delete removes the user identified by userID.
