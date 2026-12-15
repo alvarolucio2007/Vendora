@@ -58,15 +58,17 @@ type CreateOrderItemPayload struct {
 // generates a UUIDv7 for the order and for each item, stamps
 // [domain.Order.CreatedAt] with the current time, and persists the aggregate
 // through [ports.OrderRepository.CreateOrder].
+// It rejects a negative [CreateOrderPayload.TotalCents].
 //
 // The returned [uuid.UUID] is the generated order ID; callers use it to build
 // location headers or immediate follow-up lookups.
 //
+// Returns [domain.ErrInvalidInput] if TotalCents is negative.
 // Returns [domain.ErrInvalidStatus] when the status string does not map to a
 // valid [domain.OrderStatus].
 //
-// Returns an error from the repository if the persistence fails (for example,
-// a foreign key violation when [CreateOrderPayload.UserID] does not exist).
+// Returns an error from the repository if persistence fails, including
+// [domain.ErrUserNotFound] when [CreateOrderPayload.UserID] does not exist.
 func (o *OrderService) CreateOrder(ctx context.Context, payload CreateOrderPayload) (uuid.UUID, error) {
 	if payload.TotalCents<0{
 		return uuid.Nil(),domain.ErrInvalidInput
@@ -105,7 +107,7 @@ func (o *OrderService) CreateOrder(ctx context.Context, payload CreateOrderPaylo
 // GetOrderByID returns the [domain.Order] identified by id, including its
 // items.
 //
-// Returns [domain.ErrNotFound] when no order matches the given id.
+// Returns [domain.ErrOrderNotFound] when no order matches the given id.
 //
 // Returns other errors from the repository layer.
 func (o *OrderService) GetOrderByID(ctx context.Context, id uuid.UUID) (domain.Order, error) {
@@ -132,10 +134,11 @@ func (o *OrderService) GetOrderByUserID(ctx context.Context, id uuid.UUID) ([]do
 
 // UpdateOrderPayload carries the input for [OrderService.UpdateOrder].
 //
-// Every field except [UpdateOrderPayload.ID] is optional: nil means "leave
-// unchanged". A zero [UpdateOrderPayload.UserID] and an empty
-// [UpdateOrderPayload.Status] also leave those fields unchanged; a non-nil
-// [UpdateOrderPayload.TotalCents] is applied even when it is zero.
+// [UpdateOrderPayload.ID] identifies the order. The zero
+// [UpdateOrderPayload.UserID] is treated as unchanged. A nil or empty status
+// results in the zero [domain.OrderStatus] ([domain.StatusPending]) being
+// sent to the repository, and a nil [UpdateOrderPayload.TotalCents] is passed
+// to the repository as zero.
 type UpdateOrderPayload struct {
 	ID         uuid.UUID
 	UserID     *uuid.UUID
@@ -145,13 +148,11 @@ type UpdateOrderPayload struct {
 
 // UpdateOrder implements the partial-update use case for orders.
 //
-// Each field in [UpdateOrderPayload] is applied independently:
-//   - [UpdateOrderPayload.UserID] is applied when non-nil.
-//   - [UpdateOrderPayload.Status] is parsed with [domain.ToStatus] and applied
-//     when non-nil and non-empty; invalid strings yield [domain.ErrInvalidStatus].
-//   - [UpdateOrderPayload.TotalCents] is applied when non-nil.
-//
-// Fields with a nil pointer are not modified.
+// The user ID is left unchanged when it is nil or the zero UUID. A non-empty
+// status is parsed with [domain.ToStatus]; nil or empty status results in
+// [domain.StatusPending] being sent to the repository. A nil total becomes
+// zero. Callers should therefore supply the status and total they want
+// persisted rather than relying on nil to preserve their current values.
 //
 // [domain.Order.UpdatedAt] is set to the current time, even if all optional
 // fields are omitted.

@@ -80,7 +80,7 @@ var (
 	// [Claims.ID] is invalid.
 	ErrInvalidID = errors.New("auth: ID is invalid")
 
-	// ErrInvalidDuration indicates that a token duration was negative.
+	// ErrInvalidDuration indicates that a token duration was zero or negative.
 	// Returned by [NewClaims].
 	ErrInvalidDuration = errors.New("auth: token duration must be positive")
 )

@@ -35,12 +35,14 @@ func NewUserRepo(pool *pgxpool.Pool) *UserRepo {
 
 // Create implements [ports.UserRepository].
 //
-// Create inserts a user into PostgreSQL. It requires the user ID, name, CPF,
+// Create inserts a user into PostgreSQL. It persists the user ID, name, CPF,
 // email, password hash, and creation time:
+//   - [domain.User.ID]
 //   - [domain.User.Name]
 //   - [domain.User.CPF]
 //   - [domain.User.Email]
 //   - [domain.User.PasswordHash]
+//   - [domain.User.CreatedAt]
 //
 // The repository rejects names containing only whitespace with
 // [domain.ErrInvalidName].
@@ -82,8 +84,8 @@ func (u *UserRepo) Delete(ctx context.Context, userID uuid.UUID) error {
 
 // GetByEmail implements [ports.UserRepository].
 //
-// GetByEmail fetches a user by its exact email value and maps it to
-// [domain.User].
+// GetByEmail fetches a user by email, matching without regard to case, and
+// maps it to [domain.User].
 //
 // Returns [domain.ErrNotFound] if no user matches email, or a database error
 // if the query fails.
@@ -143,8 +145,9 @@ func (u *UserRepo) GetByID(ctx context.Context, userID uuid.UUID) (domain.User, 
 // Update implements [ports.UserRepository].
 //
 // Update partially updates the user identified by [domain.User.ID] using the
-// supplied [domain.User] fields. Empty values are interpreted by the SQL
-// query as fields to leave unchanged.
+// supplied [domain.User] fields. Empty name, CPF, and email values, and a nil
+// password hash, leave the corresponding stored values unchanged. The query
+// does not report whether a matching row was updated.
 //
 // Returns [domain.ErrInvalidName] for a whitespace-only name, or an error if
 // the database query fails.

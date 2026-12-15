@@ -65,10 +65,11 @@ type OrderRepository interface {
 	// [domain.Order.UserID], [domain.Order.Status] and [domain.Order.TotalCents]
 	// must be persisted. Items are not replaced by this method.
 	//
-	// Returns an error if the order does not exist, if a referential or
-	// domain constraint is violated, or if the context is done. Whether a
-	// missing order is an error is implementation-defined; adapters that
-	// choose to make it an error should document it explicitly.
+	// Whether a missing order is reported as an error is adapter-specific; a
+	// successful call does not necessarily prove that a row was updated.
+	//
+	// Returns an error if a referential or domain constraint is violated, or
+	// if the context is done.
 	UpdateOrder(ctx context.Context, order domain.Order) error
 
 	// UpdateStatusOrder changes only the status of the order identified by
@@ -80,8 +81,7 @@ type OrderRepository interface {
 	//
 	// Returns an error if the status is not a valid [domain.OrderStatus], if a
 	// domain constraint is violated, or if the context is done. Whether a
-	// missing order is an error is implementation-defined; adapters that
-	// choose to make it an error should document it explicitly.
+	// missing order is reported as an error is adapter-specific.
 	UpdateStatusOrder(ctx context.Context, orderID uuid.UUID, orderStatus domain.OrderStatus) error
 
 	// DeleteOrder removes the order identified by orderID.
