@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alvarolucio2007/vendora/internal/adapters/inbound/http/oapi"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
@@ -38,7 +39,7 @@ func (h *ServerHandler) Mount() http.Handler{
 			return httprate.CanonicalizeIP(middleware.GetClientIP(r.Context())), nil
 		}))
 		r.Use(middleware.RequestSize(1024 * 1024))
-		swagger, err := GetSwagger()
+		swagger, err := oapi.GetSwagger()
 		if err != nil {
 			panic(err)
 		}
@@ -53,8 +54,8 @@ func (h *ServerHandler) Mount() http.Handler{
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 			}
 		})
-		strictHandler:=NewStrictHandler(h,nil)
-		HandlerFromMux(strictHandler,r)
+		strictHandler:=oapi.NewStrictHandler(h,nil)
+		oapi.HandlerFromMux(strictHandler,r)
 		return r
 }
 func (h *ServerHandler) Run(mux http.Handler, addr string) error {
