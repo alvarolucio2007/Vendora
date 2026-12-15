@@ -25,7 +25,7 @@ func New(db *pgxpool.Pool,symmetricKey []byte)(*App,error){
 	orderRepo:=postgres.NewOrderRepo(db)
 	orderService:=service.NewOrderService(orderRepo)
 
-	handler:=api.NewServerHandler(*userService,*orderService)
+	handler:=api.NewServerHandler(*userService,*orderService,pasetoAuth)
 	return &App{Handler: handler},nil
 }
 func GenerateSymmetricKey() ([]byte, error) {
