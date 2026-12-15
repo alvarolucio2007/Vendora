@@ -32,7 +32,7 @@ func setupHandlerTest(t *testing.T) (
 	orderRepo := mocks.NewMockOrderRepository(ctrl)
 	userSvc := service.NewUserService(userRepo, hasher, auth)
 	orderSvc := service.NewOrderService(orderRepo)
-	handler := api.NewServerHandler(*userSvc, *orderSvc,nil)
+	handler := api.NewServerHandler(*userSvc, *orderSvc, auth)
 	return handler, userRepo, hasher, auth
 }
 
@@ -382,19 +382,16 @@ func setupOrderHandlerTest(t *testing.T) (
 ) {
 	t.Helper()
 	ctrl := gomock.NewController(t)
-
 	userRepo := mocks.NewMockUserRepository(ctrl)
 	hasher := mocks.NewMockHasher(ctrl)
 	auth := mocks.NewMockAuthenticator(ctrl)
 	orderRepo := mocks.NewMockOrderRepository(ctrl)
-
 	userSvc := service.NewUserService(userRepo, hasher, auth)
 	orderSvc := service.NewOrderService(orderRepo)
-
-	handler := api.NewServerHandler(*userSvc, *orderSvc,nil)
-
+	handler := api.NewServerHandler(*userSvc, *orderSvc, auth)
 	return handler, orderRepo
 }
+
 
 func TestServerHandler_AddOrder(t *testing.T) {
 	validBody := &oapi.AddOrderJSONRequestBody{
