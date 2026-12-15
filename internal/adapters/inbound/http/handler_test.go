@@ -778,3 +778,271 @@ func TestServerHandler_GetOrdersUserId(t *testing.T) {
 		require.IsType(t, oapi.GetOrdersUserId500JSONResponse{}, resp)
 	})
 }
+func TestServerHandler_Login(t *testing.T) {
+	validEmail := types.Email("user@example.com")
+	validPassword := "correct-password"
+	validUserID := uuid.New()
+
+	t.Run("should return 201 with token on valid credentials", func(t *testing.T) {
+		handler, repo, hasher, auth := setupHandlerTest(t)
+
+		req := oapi.LoginRequestObject{
+			Body: &oapi.LoginJSONRequestBody{
+				Email:    validEmail,
+				Password: validPassword,
+			},
+		}
+
+		repo.EXPECT().GetByEmail(gomock.Any(), "user@example.com").Return(domain.User{
+			ID:           validUserID,
+			Email:        "user@example.com",
+			PasswordHash: []byte("hashed-password"),
+		}, nil)
+
+		hasher.EXPECT().Check(validPassword, "hashed-password").Return(true, nil)
+		auth.EXPECT().CreateToken(gomock.Any()).Return("jwt-token-value", nil)
+
+		resp, err := handler.Login(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.Login201JSONResponse{}, resp)
+
+		jsonResp := resp.(oapi.Login201JSONResponse)
+		require.Equal(t, "jwt-token-value", jsonResp.Token)
+	})
+
+	t.Run("should normalize email case and whitespace before lookup", func(t *testing.T) {
+		handler, repo, hasher, auth := setupHandlerTest(t)
+
+		req := oapi.LoginRequestObject{
+			Body: &oapi.LoginJSONRequestBody{
+				Email:    types.Email("  USER@EXAMPLE.COM  "),
+				Password: validPassword,
+			},
+		}
+
+		repo.EXPECT().GetByEmail(gomock.Any(), "user@example.com").Return(domain.User{
+			ID:           validUserID,
+			Email:        "user@example.com",
+			PasswordHash: []byte("hashed-password"),
+		}, nil)
+
+		hasher.EXPECT().Check(validPassword, "hashed-password").Return(true, nil)
+		auth.EXPECT().CreateToken(gomock.Any()).Return("jwt-token-value", nil)
+
+		resp, err := handler.Login(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.Login201JSONResponse{}, resp)
+	})
+
+	t.Run("should return 400 on invalid email format", func(t *testing.T) {
+		handler, _, _, _ := setupHandlerTest(t)
+
+		req := oapi.LoginRequestObject{
+			Body: &oapi.LoginJSONRequestBody{
+				Email:    types.Email("not-an-email"),
+				Password: validPassword,
+			},
+		}
+
+		resp, err := handler.Login(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.Login400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 400 on empty email", func(t *testing.T) {
+		handler, _, _, _ := setupHandlerTest(t)
+
+		req := oapi.LoginRequestObject{
+			Body: &oapi.LoginJSONRequestBody{
+				Email:    types.Email(""),
+				Password: validPassword,
+			},
+		}
+
+		resp, err := handler.Login(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.Login400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 400 on whitespace-only email", func(t *testing.T) {
+		handler, _, _, _ := setupHandlerTest(t)
+
+		req := oapi.LoginRequestObject{
+			Body: &oapi.LoginJSONRequestBody{
+				Email:    types.Email("   "),
+				Password: validPassword,
+			},
+		}
+
+		resp, err := handler.Login(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.Login400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 401 when user does not exist", func(t *testing.T) {
+		handler, repo, _, _ := setupHandlerTest(t)
+
+		req := oapi.LoginRequestObject{
+			Body: &oapi.LoginJSONRequestBody{
+				Email:    validEmail,
+				Password: validPassword,
+			},
+		}
+
+		repo.EXPECT().GetByEmail(gomock.Any(), "user@example.com").Return(domain.User{}, domain.ErrNotFound)
+
+		resp, err := handler.Login(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.Login401JSONResponse{}, resp)
+	})
+
+	t.Run("should return 401 on wrong password", func(t *testing.T) {
+		handler, repo, hasher, _ := setupHandlerTest(t)
+
+		req := oapi.LoginRequestObject{
+			Body: &oapi.LoginJSONRequestBody{
+				Email:    validEmail,
+				Password: "wrong-password",
+			},
+		}
+
+		repo.EXPECT().GetByEmail(gomock.Any(), "user@example.com").Return(domain.User{
+			ID:           validUserID,
+			PasswordHash: []byte("hashed-password"),
+		}, nil)
+
+		hasher.EXPECT().Check("wrong-password", "hashed-password").Return(false, nil)
+
+		resp, err := handler.Login(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.Login401JSONResponse{}, resp)
+	})
+
+	t.Run("should return 401 on empty password when user has non-empty hash", func(t *testing.T) {
+		handler, repo, hasher, _ := setupHandlerTest(t)
+
+		req := oapi.LoginRequestObject{
+			Body: &oapi.LoginJSONRequestBody{
+				Email:    validEmail,
+				Password: "",
+			},
+		}
+
+		repo.EXPECT().GetByEmail(gomock.Any(), "user@example.com").Return(domain.User{
+			ID:           validUserID,
+			PasswordHash: []byte("hashed-password"),
+		}, nil)
+
+		hasher.EXPECT().Check("", "hashed-password").Return(false, nil)
+
+		resp, err := handler.Login(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.Login401JSONResponse{}, resp)
+	})
+
+	t.Run("should return 500 when hasher fails", func(t *testing.T) {
+		handler, repo, hasher, _ := setupHandlerTest(t)
+
+		req := oapi.LoginRequestObject{
+			Body: &oapi.LoginJSONRequestBody{
+				Email:    validEmail,
+				Password: validPassword,
+			},
+		}
+
+		repo.EXPECT().GetByEmail(gomock.Any(), "user@example.com").Return(domain.User{
+			ID:           validUserID,
+			PasswordHash: []byte("hashed-password"),
+		}, nil)
+
+		hasher.EXPECT().Check(validPassword, "hashed-password").Return(false, errors.New("crypto failure"))
+
+		resp, err := handler.Login(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.Login500JSONResponse{}, resp)
+	})
+
+	t.Run("should return 500 when stored password hash is empty", func(t *testing.T) {
+		handler, repo, hasher, _ := setupHandlerTest(t)
+
+		req := oapi.LoginRequestObject{
+			Body: &oapi.LoginJSONRequestBody{
+				Email:    validEmail,
+				Password: validPassword,
+			},
+		}
+
+		repo.EXPECT().GetByEmail(gomock.Any(), "user@example.com").Return(domain.User{
+			ID:           validUserID,
+			PasswordHash: []byte{},
+		}, nil)
+
+		hasher.EXPECT().Check(validPassword, "").Return(false, errors.New("invalid hash format"))
+
+		resp, err := handler.Login(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.Login500JSONResponse{}, resp)
+	})
+
+	t.Run("should return 500 when token generation fails", func(t *testing.T) {
+		handler, repo, hasher, auth := setupHandlerTest(t)
+
+		req := oapi.LoginRequestObject{
+			Body: &oapi.LoginJSONRequestBody{
+				Email:    validEmail,
+				Password: validPassword,
+			},
+		}
+
+		repo.EXPECT().GetByEmail(gomock.Any(), "user@example.com").Return(domain.User{
+			ID:           validUserID,
+			PasswordHash: []byte("hashed-password"),
+		}, nil)
+
+		hasher.EXPECT().Check(validPassword, "hashed-password").Return(true, nil)
+		auth.EXPECT().CreateToken(gomock.Any()).Return("", errors.New("signing key rotated"))
+
+		resp, err := handler.Login(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.Login500JSONResponse{}, resp)
+	})
+
+	t.Run("should return 500 when user has nil UUID", func(t *testing.T) {
+		handler, repo, hasher, _ := setupHandlerTest(t)
+
+		req := oapi.LoginRequestObject{
+			Body: &oapi.LoginJSONRequestBody{
+				Email:    validEmail,
+				Password: validPassword,
+			},
+		}
+
+		repo.EXPECT().GetByEmail(gomock.Any(), "user@example.com").Return(domain.User{
+			ID:           uuid.Nil(),
+			PasswordHash: []byte("hashed-password"),
+		}, nil)
+
+		hasher.EXPECT().Check(validPassword, "hashed-password").Return(true, nil)
+
+		resp, err := handler.Login(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.Login500JSONResponse{}, resp)
+	})
+
+	t.Run("should return 500 on database connection error", func(t *testing.T) {
+		handler, repo, _, _ := setupHandlerTest(t)
+
+		req := oapi.LoginRequestObject{
+			Body: &oapi.LoginJSONRequestBody{
+				Email:    validEmail,
+				Password: validPassword,
+			},
+		}
+
+		repo.EXPECT().GetByEmail(gomock.Any(), "user@example.com").Return(domain.User{}, errors.New("connection refused"))
+
+		resp, err := handler.Login(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.Login500JSONResponse{}, resp)
+	})
+}
