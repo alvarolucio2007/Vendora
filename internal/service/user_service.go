@@ -80,17 +80,18 @@ type CreateUserPayload struct {
 //
 // Can return an error if hashing fails or if the persistence layer rejects
 // the insert for any other reason.
-func (s *UserService) CreateNewUser(ctx context.Context, payload CreateUserPayload) error {
+func (s *UserService) CreateNewUser(ctx context.Context, payload CreateUserPayload) (string, error) {
 	cpf, err := domain.ParseCPF(payload.CPF)
 	if err != nil {
-		return err
+		return "", err
 	}
 	email, err := domain.ParseEmail(payload.Email)
 	if err != nil {
-		return err
+		return "", err
 	}
+	id := uuid.NewV7()
 	user := domain.User{
-		ID:        uuid.NewV7(),
+		ID:        id,
 		Name:      payload.Name,
 		CPF:       cpf,
 		Email:     email,
@@ -98,20 +99,21 @@ func (s *UserService) CreateNewUser(ctx context.Context, payload CreateUserPaylo
 	}
 	hash, err := s.hasher.Hash(payload.Password)
 	if err != nil {
-		return err
+		return "", err
 	}
 	user.PasswordHash = []byte(hash)
 	if err := s.repo.Create(ctx, user); err != nil {
-		return err
+		return "", err
 	}
-	return nil
+	return id.String(), nil
 }
+
 // UserResponse contains the public user fields returned by lookup operations.
 // It deliberately excludes password hashes and persistence metadata.
-type UserResponse struct{
-	ID uuid.UUID
-	Name string
-	CPF string
+type UserResponse struct {
+	ID    uuid.UUID
+	Name  string
+	CPF   string
 	Email string
 }
 
@@ -120,28 +122,29 @@ type UserResponse struct{
 //
 // Returns an error from [domain.ParseEmail] for an invalid address or an error
 // from the repository if the user cannot be loaded.
-func (s *UserService) GetByEmail(ctx context.Context,email string)(UserResponse,error){
-	verifiedEmail,err:=domain.ParseEmail(email)
-	if err!=nil{
-		return UserResponse{},err
+func (s *UserService) GetByEmail(ctx context.Context, email string) (UserResponse, error) {
+	verifiedEmail, err := domain.ParseEmail(email)
+	if err != nil {
+		return UserResponse{}, err
 	}
-	user,err:=s.repo.GetByEmail(ctx,verifiedEmail.String())
-	if err!=nil{
-		return UserResponse{},err
+	user, err := s.repo.GetByEmail(ctx, verifiedEmail.String())
+	if err != nil {
+		return UserResponse{}, err
 	}
-	return UserResponse{ID:user.ID,Name: user.Name,CPF: user.CPF.String(),Email: user.Email.String()},nil
+	return UserResponse{ID: user.ID, Name: user.Name, CPF: user.CPF.String(), Email: user.Email.String()}, nil
 }
+
 // GetByID returns the [UserResponse] identified by id.
 //
 // Can return [domain.ErrNotFound] when no user matches the given id.
 //
 // Can return other errors from the repository layer.
-func (s *UserService) GetByID(ctx context.Context,id uuid.UUID)(UserResponse,error){
-	user,err:=s.repo.GetByID(ctx,id)
+func (s *UserService) GetByID(ctx context.Context, id uuid.UUID) (UserResponse, error) {
+	user, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return UserResponse{}, err
 	}
-	return UserResponse{ID:user.ID,Name: user.Name,CPF:user.CPF.String(),Email: user.Email.String()},nil
+	return UserResponse{ID: user.ID, Name: user.Name, CPF: user.CPF.String(), Email: user.Email.String()}, nil
 }
 
 // UpdateUserPayload carries the input for [UserService.UpdateUser].
@@ -236,7 +239,7 @@ func (s *UserService) DeleteUser(ctx context.Context, id uuid.UUID) error {
 // It loads the user through [ports.UserRepository.GetByEmail], verifies the
 // password against [ports.Hasher.Check], and, on success, issues a
 // token via [ports.Authenticator.CreateToken] using claims built from the
-// user's email and id with a 24-hour lifetime.
+// supplied email and the user's id with a 24-hour lifetime.
 //
 // The lookup is intentionally wrapped: a missing user is reported as
 // [domain.ErrInvalidCredentials] instead of leaking whether the email is
