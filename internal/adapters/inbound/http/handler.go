@@ -36,12 +36,12 @@ func NewServerHandler(userService service.UserService, orderService service.Orde
 // response for a conflict, and a 201 response containing the new order ID on
 // success. Other service errors produce a 500 response and are also returned
 // as Go errors.
-func (s *ServerHandler) AddOrder(ctx context.Context, request AddOrderRequestObject) (AddOrderResponseObject, error) {
+func (s *ServerHandler) AddOrder(ctx context.Context, request oapi.AddOrderRequestObject) (oapi.AddOrderResponseObject, error) {
 	orderItems:=make([]service.CreateOrderItemPayload,0,len(request.Body.Items))
 	for _,item:=range request.Body.Items{
 		productIdUUID,err:=uuid.Parse(item.ProductId)
 		if err!=nil{
-			return AddOrder400JSONResponse{err.Error()},nil
+			return oapi.AddOrder400JSONResponse{Error: err.Error()},nil
 		}
 		orderItem := service.CreateOrderItemPayload{ProductID: productIdUUID, ProductName: item.ProductName, SKU: item.Sku, Quantity: int32(item.Quantity), UnitPriceCents: int64(item.UnitPriceCents)}
 		orderItems = append(orderItems, orderItem)
@@ -75,10 +75,10 @@ func (s *ServerHandler) AddOrder(ctx context.Context, request AddOrderRequestObj
 // Other service errors, including [domain.ErrOrderNotFound], produce a 500
 // response. Errors are represented by response objects rather than returned
 // as Go errors.
-func (s *ServerHandler) DeleteOrder(ctx context.Context, request DeleteOrderRequestObject) (DeleteOrderResponseObject, error) {
+func (s *ServerHandler) DeleteOrder(ctx context.Context, request oapi.DeleteOrderRequestObject) (oapi.DeleteOrderResponseObject, error) {
 	orderUUID,err:=uuid.Parse(request.Id)
 	if err!=nil{
-		return DeleteOrder400JSONResponse{err.Error()},nil
+		return oapi.DeleteOrder400JSONResponse{Error: err.Error()},nil
 	}
 	if err := s.orderService.DeleteOrder(ctx, orderUUID); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
@@ -97,10 +97,10 @@ func (s *ServerHandler) DeleteOrder(ctx context.Context, request DeleteOrderRequ
 // Other service errors, including [domain.ErrOrderNotFound], produce a 500
 // response. Errors are represented by response objects rather than returned
 // as Go errors.
-func (s *ServerHandler) EditOrder(ctx context.Context, request EditOrderRequestObject) (EditOrderResponseObject, error) {
+func (s *ServerHandler) EditOrder(ctx context.Context, request oapi.EditOrderRequestObject) (oapi.EditOrderResponseObject, error) {
 	orderUUID,err:=uuid.Parse(request.Id)
 	if err!=nil{
-		return EditOrder400JSONResponse{err.Error()},nil
+		return oapi.EditOrder400JSONResponse{Error: err.Error()},nil
 	}
 	cents := int64(request.Body.TotalCents)
 	payload := service.UpdateOrderPayload{
@@ -137,10 +137,10 @@ func (s *ServerHandler) EditOrder(ctx context.Context, request EditOrderRequestO
 // success. Other service errors, including [domain.ErrOrderNotFound], produce
 // a 500 response. Errors are represented by response objects rather than
 // returned as Go errors.
-func (s *ServerHandler) GetOrderByID(ctx context.Context, request GetOrderByIDRequestObject) (GetOrderByIDResponseObject, error) {
+func (s *ServerHandler) GetOrderByID(ctx context.Context, request oapi.GetOrderByIDRequestObject) (oapi.GetOrderByIDResponseObject, error) {
 	idUUID,err:=uuid.Parse(request.Id)
 	if err!=nil{
-		return GetOrderByID400JSONResponse{err.Error()},nil
+		return oapi.GetOrderByID400JSONResponse{Error: err.Error()},nil
 	}
 	order, err := s.orderService.GetOrderByID(ctx, idUUID)
 	if err != nil {
@@ -178,7 +178,7 @@ func (s *ServerHandler) GetOrderByID(ctx context.Context, request GetOrderByIDRe
 // success. The PostgreSQL service does not load order items in this query, so
 // each returned order has an empty item list. Errors are represented by
 // response objects rather than returned as Go errors.
-func (s *ServerHandler) GetOrdersUserId(ctx context.Context, request GetOrdersUserIdRequestObject) (GetOrdersUserIdResponseObject, error) {
+func (s *ServerHandler) GetOrdersUserId(ctx context.Context, request oapi.GetOrdersUserIdRequestObject) (oapi.GetOrdersUserIdResponseObject, error) {
 	idUUID, err := uuid.Parse(request.Id)
 	if err != nil {
 		return oapi.GetOrdersUserId400JSONResponse{Error: err.Error()}, nil
@@ -220,7 +220,7 @@ func (s *ServerHandler) GetOrdersUserId(ctx context.Context, request GetOrdersUs
 // 500 response for other service errors. The PostgreSQL repository treats a
 // missing user as a successful no-op, so deleting one returns 204. Errors are
 // represented by response objects rather than returned as Go errors.
-func (s *ServerHandler) DeleteUser(ctx context.Context, request DeleteUserRequestObject) (DeleteUserResponseObject, error) {
+func (s *ServerHandler) DeleteUser(ctx context.Context, request oapi.DeleteUserRequestObject) (oapi.DeleteUserResponseObject, error) {
 	id := request.Id
 	idUUID, err := uuid.Parse(id)
 	if err != nil {
@@ -245,7 +245,7 @@ func (s *ServerHandler) DeleteUser(ctx context.Context, request DeleteUserReques
 // row from its update query, so an update to a missing user may return 204.
 // Errors are represented by response objects rather than returned as Go
 // errors.
-func (s *ServerHandler) EditUser(ctx context.Context, request EditUserRequestObject) (EditUserResponseObject, error) {
+func (s *ServerHandler) EditUser(ctx context.Context, request oapi.EditUserRequestObject) (oapi.EditUserResponseObject, error) {
 	userIDUUID, err := uuid.Parse(request.Id)
 	if err != nil {
 		return oapi.EditUser400JSONResponse{Error: err.Error()}, nil
@@ -279,7 +279,7 @@ func (s *ServerHandler) EditUser(ctx context.Context, request EditUserRequestObj
 // returns [domain.ErrNotFound], a 500 response for other service errors, and
 // a 200 response with the user on success. Errors are represented by response
 // objects rather than returned as Go errors.
-func (s *ServerHandler) GetUserByID(ctx context.Context, request GetUserByIDRequestObject) (GetUserByIDResponseObject, error) {
+func (s *ServerHandler) GetUserByID(ctx context.Context, request oapi.GetUserByIDRequestObject) (oapi.GetUserByIDResponseObject, error) {
 	idUUID, err := uuid.Parse(request.Id)
 	if err != nil {
 		return oapi.GetUserByID400JSONResponse{Error: err.Error()}, nil
@@ -301,7 +301,7 @@ func (s *ServerHandler) GetUserByID(ctx context.Context, request GetUserByIDRequ
 // returns [domain.ErrNotFound], a 500 response for other service errors, and
 // a 200 response with the user on success. Errors are represented by response
 // objects rather than returned as Go errors.
-func (s *ServerHandler) GetUserEmailEmail(ctx context.Context, request GetUserEmailEmailRequestObject) (GetUserEmailEmailResponseObject, error) {
+func (s *ServerHandler) GetUserEmailEmail(ctx context.Context, request oapi.GetUserEmailEmailRequestObject) (oapi.GetUserEmailEmailResponseObject, error) {
 	user, err := s.userService.GetByEmail(ctx, request.Email)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
