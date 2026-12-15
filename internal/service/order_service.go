@@ -70,8 +70,8 @@ type CreateOrderItemPayload struct {
 // Returns an error from the repository if the persistence fails (for example,
 // a foreign key violation when [CreateOrderPayload.UserID] does not exist).
 func (o *OrderService) CreateOrder(ctx context.Context, payload CreateOrderPayload) (uuid.UUID, error) {
-	if payload.TotalCents<0{
-		return uuid.Nil(),domain.ErrInvalidInput
+	if payload.TotalCents < 0 {
+		return uuid.Nil(), domain.ErrInvalidInput
 	}
 	orderStatus, err := domain.ToStatus(payload.Status)
 	if err != nil {
@@ -118,10 +118,8 @@ func (o *OrderService) GetOrderByID(ctx context.Context, id uuid.UUID) (domain.O
 	return order, nil
 }
 
-// GetOrderByUserID returns all orders owned by the given user.
-//
-// The returned slice is empty (never nil) when the user has no orders. A
-// non-existent user also yields an empty slice, not an error.
+// GetOrderByUserID returns the orders returned by the repository for the given
+// user ID.
 //
 // Returns an error if the repository fails to load the orders.
 func (o *OrderService) GetOrderByUserID(ctx context.Context, id uuid.UUID) ([]domain.Order, error) {
@@ -148,12 +146,11 @@ type UpdateOrderPayload struct {
 // UpdateOrder implements the partial-update use case for orders.
 //
 // Each field in [UpdateOrderPayload] is applied independently:
-//   - [UpdateOrderPayload.UserID] is applied when non-nil.
+//   - [UpdateOrderPayload.UserID] is applied when non-nil and not equal to
+//     [uuid.Nil].
 //   - [UpdateOrderPayload.Status] is parsed with [domain.ToStatus] and applied
 //     when non-nil and non-empty; invalid strings yield [domain.ErrInvalidStatus].
 //   - [UpdateOrderPayload.TotalCents] is applied when non-nil.
-//
-// Fields with a nil pointer are not modified.
 //
 // [domain.Order.UpdatedAt] is set to the current time, even if all optional
 // fields are omitted.
