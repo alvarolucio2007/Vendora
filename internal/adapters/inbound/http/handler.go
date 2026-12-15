@@ -319,14 +319,15 @@ func (s *ServerHandler) RegisterUser(ctx context.Context, request RegisterUserRe
 		CPF:      request.Body.Cpf,
 		Password: request.Body.Password,
 	}
-	if err := s.userService.CreateNewUser(ctx, payload); err != nil {
-		if errors.Is(err, domain.ErrEmailAlreadyExists) || errors.Is(err, domain.ErrCPFAlreadyExists) {
-			return RegisterUser409JSONResponse{Error: err.Error()}, nil
+	id,err := s.userService.CreateNewUser(ctx, payload)
+		if err!=nil{
+			if errors.Is(err, domain.ErrEmailAlreadyExists) || errors.Is(err, domain.ErrCPFAlreadyExists) {
+				return RegisterUser409JSONResponse{Error: err.Error()}, nil
+			}
+			if errors.Is(err, domain.ErrInvalidCPF) || errors.Is(err, domain.ErrInvalidEmail) {
+				return RegisterUser400JSONResponse{Error: err.Error()}, nil
+			}
+			return RegisterUser500JSONResponse{err.Error()}, nil
 		}
-		if errors.Is(err, domain.ErrInvalidCPF) || errors.Is(err, domain.ErrInvalidEmail) {
-			return RegisterUser400JSONResponse{Error: err.Error()}, nil
-		}
-		return RegisterUser500JSONResponse{}, nil
-	}
-	return RegisterUser201JSONResponse("created"), nil
+	return RegisterUser201JSONResponse(id), nil
 }
