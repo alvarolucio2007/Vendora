@@ -80,17 +80,18 @@ type CreateUserPayload struct {
 //
 // Can return an error if hashing fails or if the persistence layer rejects
 // the insert for any other reason.
-func (s *UserService) CreateNewUser(ctx context.Context, payload CreateUserPayload) error {
+func (s *UserService) CreateNewUser(ctx context.Context, payload CreateUserPayload) (string,error) {
 	cpf, err := domain.ParseCPF(payload.CPF)
 	if err != nil {
-		return err
+		return "",err
 	}
 	email, err := domain.ParseEmail(payload.Email)
 	if err != nil {
-		return err
+		return "", err
 	}
+	id:=uuid.NewV7()
 	user := domain.User{
-		ID:        uuid.NewV7(),
+		ID:        id,
 		Name:      payload.Name,
 		CPF:       cpf,
 		Email:     email,
@@ -98,13 +99,13 @@ func (s *UserService) CreateNewUser(ctx context.Context, payload CreateUserPaylo
 	}
 	hash, err := s.hasher.Hash(payload.Password)
 	if err != nil {
-		return err
+		return "", err
 	}
 	user.PasswordHash = []byte(hash)
 	if err := s.repo.Create(ctx, user); err != nil {
-		return err
+		return "",err
 	}
-	return nil
+	return id.String(), nil
 }
 // UserResponse contains the public user fields returned by lookup operations.
 // It deliberately excludes password hashes and persistence metadata.
