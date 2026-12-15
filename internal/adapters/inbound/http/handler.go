@@ -2,11 +2,14 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
 	"uuid"
 
 	"github.com/alvarolucio2007/vendora/internal/adapters/inbound/http/oapi"
 	"github.com/alvarolucio2007/vendora/internal/domain"
+	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
 	"github.com/alvarolucio2007/vendora/internal/service"
 )
 
@@ -17,13 +20,14 @@ var _ oapi.StrictServerInterface = (*ServerHandler)(nil)
 type ServerHandler struct {
 	userService  service.UserService
 	orderService service.OrderService
+	authenticator ports.Authenticator
 }
 
 
 // NewServerHandler creates a handler backed by the supplied user and order
 // services.
-func NewServerHandler(userService service.UserService, orderService service.OrderService) *ServerHandler {
-	return &ServerHandler{userService: userService, orderService: orderService}
+func NewServerHandler(userService service.UserService, orderService service.OrderService,authenticator ports.Authenticator) *ServerHandler {
+	return &ServerHandler{userService: userService, orderService: orderService,authenticator: authenticator}
 }
 
 // AddOrder implements [StrictServerInterface] by creating an order and its
@@ -346,4 +350,17 @@ func (s *ServerHandler) Login(ctx context.Context, request oapi.LoginRequestObje
 		return oapi.Login500JSONResponse{Error: err.Error()},nil
 	}
 	return oapi.Login201JSONResponse{Token: token},nil
+}
+
+func StrictErrorHandler(w http.ResponseWriter, r *http.Request, err error) {
+	w.Header().Set("Content-Type", "application/json")
+
+	if errors.Is(err, domain.ErrUnauthorized) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unauthorized"})
+		return
+	}
+
+	w.WriteHeader(http.StatusInternalServerError)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": "Internal Server Error"})
 }
