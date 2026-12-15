@@ -37,17 +37,20 @@ func TestUserService_CreateNewUser(t *testing.T) {
 
 		hasher.EXPECT().Hash("plain-password").Return("hashed", nil)
 
+		var userId uuid.UUID
 		repo.EXPECT().Create(gomock.Any(), gomock.AssignableToTypeOf(domain.User{})).DoAndReturn(
 			func(_ context.Context, u domain.User) error {
 				require.Equal(t, "Alice", u.Name)
 				require.Equal(t, "alice@example.com", u.Email.String())
 				require.Equal(t, "hashed", string(u.PasswordHash))
 				require.NotEqual(t, uuid.Nil(), u.ID)
+				userId=u.ID
 				return nil
 			},
 		)
 
-		err := svc.CreateNewUser(context.Background(), validPayload)
+		str,err := svc.CreateNewUser(context.Background(), validPayload)
+		require.Equal(t,str,userId.String())
 		require.NoError(t, err)
 	})
 
@@ -60,7 +63,7 @@ func TestUserService_CreateNewUser(t *testing.T) {
 		hasher.EXPECT().Hash(gomock.Any()).Times(0)
 		repo.EXPECT().Create(gomock.Any(), gomock.Any()).Times(0)
 
-		err := svc.CreateNewUser(context.Background(), invalidPayload)
+		_,err := svc.CreateNewUser(context.Background(), invalidPayload)
 		require.Error(t, err)
 	})
 
@@ -73,7 +76,7 @@ func TestUserService_CreateNewUser(t *testing.T) {
 		hasher.EXPECT().Hash(gomock.Any()).Times(0)
 		repo.EXPECT().Create(gomock.Any(), gomock.Any()).Times(0)
 
-		err := svc.CreateNewUser(context.Background(), invalidPayload)
+		_,err := svc.CreateNewUser(context.Background(), invalidPayload)
 		require.Error(t, err)
 	})
 
@@ -83,7 +86,7 @@ func TestUserService_CreateNewUser(t *testing.T) {
 		hasher.EXPECT().Hash(gomock.Any()).Return("", errors.New("hash error"))
 		repo.EXPECT().Create(gomock.Any(), gomock.Any()).Times(0)
 
-		err := svc.CreateNewUser(context.Background(), validPayload)
+		_,err := svc.CreateNewUser(context.Background(), validPayload)
 		require.ErrorContains(t, err, "hash error")
 	})
 
@@ -93,7 +96,7 @@ func TestUserService_CreateNewUser(t *testing.T) {
 		hasher.EXPECT().Hash(gomock.Any()).Return("hashed", nil)
 		repo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(domain.ErrEmailAlreadyExists)
 
-		err := svc.CreateNewUser(context.Background(), validPayload)
+		_,err := svc.CreateNewUser(context.Background(), validPayload)
 		require.ErrorIs(t, err, domain.ErrEmailAlreadyExists)
 	})
 }
@@ -109,16 +112,19 @@ func TestUserService_CreateNewUser_EdgeCases(t *testing.T) {
 		}
 
 		hasher.EXPECT().Hash("password").Return("hashed", nil)
-
+		var userId uuid.UUID
 		repo.EXPECT().Create(gomock.Any(), gomock.AssignableToTypeOf(domain.User{})).DoAndReturn(
 			func(_ context.Context, u domain.User) error {
 				require.Equal(t, "52998224725", u.CPF.String())
 				require.Equal(t, "alice@example.com", u.Email.String())
+				userId=u.ID
 				return nil
 			},
 		)
 
-		err := svc.CreateNewUser(context.Background(), payload)
+
+		str,err := svc.CreateNewUser(context.Background(), payload)
+		require.Equal(t,str,userId.String())
 		require.NoError(t, err)
 	})
 
@@ -129,7 +135,7 @@ func TestUserService_CreateNewUser_EdgeCases(t *testing.T) {
 		hasher.EXPECT().Hash(gomock.Any()).Return("hashed", nil)
 		repo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(domain.ErrEmailAlreadyExists)
 
-		err := svc.CreateNewUser(context.Background(), payload)
+		_,err := svc.CreateNewUser(context.Background(), payload)
 		require.ErrorIs(t, err, domain.ErrEmailAlreadyExists)
 	})
 
@@ -140,7 +146,7 @@ func TestUserService_CreateNewUser_EdgeCases(t *testing.T) {
 		hasher.EXPECT().Hash(gomock.Any()).Return("hashed", nil)
 		repo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(domain.ErrCPFAlreadyExists)
 
-		err := svc.CreateNewUser(context.Background(), payload)
+		_,err := svc.CreateNewUser(context.Background(), payload)
 		require.ErrorIs(t, err, domain.ErrCPFAlreadyExists)
 	})
 
@@ -151,7 +157,7 @@ func TestUserService_CreateNewUser_EdgeCases(t *testing.T) {
 		hasher.EXPECT().Hash("").Return("hashed-empty", nil)
 		repo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil)
 
-		err := svc.CreateNewUser(context.Background(), payload)
+		_,err := svc.CreateNewUser(context.Background(), payload)
 		require.NoError(t, err)
 	})
 }
