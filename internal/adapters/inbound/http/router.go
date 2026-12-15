@@ -54,8 +54,17 @@ func (h *ServerHandler) Mount() http.Handler{
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 			}
 		})
-		strictHandler:=oapi.NewStrictHandler(h,nil)
-		oapi.HandlerFromMux(strictHandler,r)
+		strictHandler := oapi.NewStrictHandlerWithOptions(
+				h,
+				[]oapi.StrictMiddlewareFunc{
+					h.AuthStrictMiddleware,
+				},
+				oapi.StrictHTTPServerOptions{
+					RequestErrorHandlerFunc:  StrictErrorHandler,
+					ResponseErrorHandlerFunc: StrictErrorHandler,
+				},
+			)
+			oapi.HandlerFromMux(strictHandler, r)
 		return r
 }
 func (h *ServerHandler) Run(mux http.Handler, addr string) error {
