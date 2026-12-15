@@ -32,7 +32,7 @@ func setupHandlerTest(t *testing.T) (
 	orderRepo := mocks.NewMockOrderRepository(ctrl)
 	userSvc := service.NewUserService(userRepo, hasher, auth)
 	orderSvc := service.NewOrderService(orderRepo)
-	handler := api.NewServerHandler(*userSvc, *orderSvc)
+	handler := api.NewServerHandler(*userSvc, *orderSvc,nil)
 	return handler, userRepo, hasher, auth
 }
 
@@ -391,7 +391,7 @@ func setupOrderHandlerTest(t *testing.T) (
 	userSvc := service.NewUserService(userRepo, hasher, auth)
 	orderSvc := service.NewOrderService(orderRepo)
 
-	handler := api.NewServerHandler(*userSvc, *orderSvc)
+	handler := api.NewServerHandler(*userSvc, *orderSvc,nil)
 
 	return handler, orderRepo
 }
