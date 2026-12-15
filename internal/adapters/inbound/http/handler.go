@@ -15,22 +15,21 @@ import (
 
 var _ oapi.StrictServerInterface = (*ServerHandler)(nil)
 
-// ServerHandler implements the generated strict HTTP API by delegating user
-// and order operations to the application services.
+// ServerHandler implements [oapi.StrictServerInterface] by delegating user and
+// order operations to application services and holding an authenticator.
 type ServerHandler struct {
 	userService  service.UserService
 	orderService service.OrderService
 	authenticator ports.Authenticator
 }
 
-
-// NewServerHandler creates a handler backed by the supplied user and order
-// services.
-func NewServerHandler(userService service.UserService, orderService service.OrderService,authenticator ports.Authenticator) *ServerHandler {
-	return &ServerHandler{userService: userService, orderService: orderService,authenticator: authenticator}
+// NewServerHandler creates a handler backed by the supplied user service,
+// order service, and authenticator.
+func NewServerHandler(userService service.UserService, orderService service.OrderService, authenticator ports.Authenticator) *ServerHandler {
+	return &ServerHandler{userService: userService, orderService: orderService, authenticator: authenticator}
 }
 
-// AddOrder implements [StrictServerInterface] by creating an order and its
+// AddOrder implements [oapi.StrictServerInterface] by creating an order and its
 // items from the request body.
 //
 // Returns a 400 response for an invalid UUID, invalid input, or invalid
@@ -68,7 +67,7 @@ func (s *ServerHandler) AddOrder(ctx context.Context, request oapi.AddOrderReque
 	return oapi.AddOrder201JSONResponse(id.String()), nil
 }
 
-// DeleteOrder implements [StrictServerInterface] by deleting the order
+// DeleteOrder implements [oapi.StrictServerInterface] by deleting the order
 // identified by the request ID.
 //
 // Returns a 400 response for an invalid UUID, a 404 response if the service
@@ -89,7 +88,7 @@ func (s *ServerHandler) DeleteOrder(ctx context.Context, request oapi.DeleteOrde
 	return oapi.DeleteOrder204Response{}, nil
 }
 
-// EditOrder implements [StrictServerInterface] by updating the order
+// EditOrder implements [oapi.StrictServerInterface] by updating the order
 // identified by the request ID with the supplied fields.
 //
 // Returns a 400 response for an invalid order or user UUID or an invalid
@@ -129,7 +128,7 @@ func (s *ServerHandler) EditOrder(ctx context.Context, request oapi.EditOrderReq
 	return oapi.EditOrder204Response{}, nil
 }
 
-// GetOrderByID implements [StrictServerInterface] by returning the order
+// GetOrderByID implements [oapi.StrictServerInterface] by returning the order
 // identified by the request ID, including its items.
 //
 // Returns a 400 response for an invalid UUID, a 404 response if the service
@@ -169,7 +168,7 @@ func (s *ServerHandler) GetOrderByID(ctx context.Context, request oapi.GetOrderB
 	}, nil
 }
 
-// GetOrdersUserId implements [StrictServerInterface] by returning the orders
+// GetOrdersUserId implements [oapi.StrictServerInterface] by returning the orders
 // associated with the request user ID.
 //
 // Returns a 400 response for an invalid UUID, a 500 response if the service
@@ -210,7 +209,7 @@ func (s *ServerHandler) GetOrdersUserId(ctx context.Context, request oapi.GetOrd
 	return oapi.GetOrdersUserId200JSONResponse(responses), nil
 }
 
-// DeleteUser implements [StrictServerInterface] by deleting the user
+// DeleteUser implements [oapi.StrictServerInterface] by deleting the user
 // identified by the request ID.
 //
 // Returns a 400 response for an invalid UUID, a 404 response if the service
@@ -232,7 +231,7 @@ func (s *ServerHandler) DeleteUser(ctx context.Context, request oapi.DeleteUserR
 	return oapi.DeleteUser204Response{}, nil
 }
 
-// EditUser implements [StrictServerInterface] by applying the supplied
+// EditUser implements [oapi.StrictServerInterface] by applying the supplied
 // partial update to the user identified by the request ID.
 //
 // Returns a 400 response for an invalid UUID or invalid CPF/email, a 404
@@ -267,7 +266,7 @@ func (s *ServerHandler) EditUser(ctx context.Context, request oapi.EditUserReque
 	return oapi.EditUser204Response{}, nil
 }
 
-// GetUserByID implements [StrictServerInterface] by returning the user
+// GetUserByID implements [oapi.StrictServerInterface] by returning the user
 // identified by the request ID.
 //
 // Returns a 400 response for an invalid UUID, a 404 response if the service
@@ -289,7 +288,7 @@ func (s *ServerHandler) GetUserByID(ctx context.Context, request oapi.GetUserByI
 	return oapi.GetUserByID200JSONResponse{Id: user.ID.String(), Email: user.Email, Cpf: user.CPF, Name: user.Name}, nil
 }
 
-// GetUserEmailEmail implements [StrictServerInterface] by returning the user
+// GetUserEmailEmail implements [oapi.StrictServerInterface] by returning the user
 // matching the request email address.
 //
 // Returns a 400 response for an invalid email, a 404 response if the service
@@ -310,7 +309,7 @@ func (s *ServerHandler) GetUserEmailEmail(ctx context.Context, request oapi.GetU
 	return oapi.GetUserEmailEmail200JSONResponse{Id: user.ID.String(), Email: user.Email, Cpf: user.CPF, Name: user.Name}, nil
 }
 
-// RegisterUser implements [StrictServerInterface] by creating a user from the
+// RegisterUser implements [oapi.StrictServerInterface] by creating a user from the
 // request body.
 //
 // Returns a 400 response for invalid CPF or email, a 409 response when the
@@ -337,7 +336,14 @@ func (s *ServerHandler) RegisterUser(ctx context.Context, request oapi.RegisterU
 	return oapi.RegisterUser201JSONResponse(id), nil
 }
 
-// Login implements [StrictServerInterface].
+// Login implements [oapi.StrictServerInterface] by verifying the user's
+// credentials and issuing an authentication token.
+//
+// Returns a 400 response if the service reports [domain.ErrInvalidEmail], a
+// 401 response if it reports [domain.ErrInvalidCredentials], a 500 response
+// for other service errors, and a 201 response containing the token on
+// success. Service errors are represented by response objects rather than
+// returned as Go errors.
 func (s *ServerHandler) Login(ctx context.Context, request oapi.LoginRequestObject) (oapi.LoginResponseObject, error) {
 	token,err:=s.userService.VerifyUser(ctx,string(request.Body.Email),request.Body.Password)
 	if err!=nil{
@@ -352,6 +358,11 @@ func (s *ServerHandler) Login(ctx context.Context, request oapi.LoginRequestObje
 	return oapi.Login201JSONResponse{Token: token},nil
 }
 
+// StrictErrorHandler writes a JSON error response for errors returned by the
+// generated strict server wrapper.
+//
+// It responds with HTTP 401 when err matches [domain.ErrUnauthorized] and
+// HTTP 500 for all other errors.
 func StrictErrorHandler(w http.ResponseWriter, r *http.Request, err error) {
 	w.Header().Set("Content-Type", "application/json")
 

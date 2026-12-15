@@ -13,6 +13,9 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"go.opentelemetry.io/otel/trace"
 )
+
+// protectedOperations lists the OpenAPI operation IDs that require a valid
+// Bearer token before invoking the underlying handler.
 var protectedOperations = map[string]bool{
 	"GetUserByID":       true,
 	"EditUser":          true,
@@ -29,6 +32,14 @@ type userKey string
 
 const userCtx userKey = "user"
 
+// AuthStrictMiddleware wraps protected strict handler operations to enforce
+// Bearer token authentication and attach the authenticated user to the
+// request context.
+//
+// Operations not listed in protectedOperations bypass authentication. For
+// protected operations, missing or malformed headers, invalid tokens,
+// or users that no longer exist ([domain.ErrNotFound]) return
+// [domain.ErrUnauthorized]. Unexpected lookup errors are returned directly.
 func (h *ServerHandler) AuthStrictMiddleware(next oapi.StrictHandlerFunc, operationID string) oapi.StrictHandlerFunc {
 	if !protectedOperations[operationID] {
 		return next
@@ -60,6 +71,10 @@ func (h *ServerHandler) AuthStrictMiddleware(next oapi.StrictHandlerFunc, operat
 		return next(ctx, w, r, request)
 	}
 }
+
+// RequestLogger returns HTTP middleware that logs completed requests using
+// logger, including the OpenTelemetry trace ID when present in the request
+// context.
 func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		fn := func(w http.ResponseWriter, r *http.Request) {
