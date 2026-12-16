@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson"
 )
+
 func cleanupProducts(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
@@ -33,7 +34,7 @@ func newProduct(overrides ...func(*domain.Product)) domain.Product {
 		Stock:        10,
 		Specs:        map[string]any{"color": "black"},
 		CreatedAt:    now,
-		UpdatedAt:    now,
+		UpdatedAt:    &now,
 	}
 	for _, fn := range overrides {
 		fn(&p)
@@ -139,7 +140,7 @@ func TestProductRepo_Update(t *testing.T) {
 	t.Run("should update all mutable fields", func(t *testing.T) {
 		p := newProduct()
 		seedProduct(t, p)
-
+		now := time.Now().UTC().Truncate(time.Millisecond)
 		updated := p
 		updated.Name = "Updated Name"
 		updated.Description = "Updated Description"
@@ -147,7 +148,7 @@ func TestProductRepo_Update(t *testing.T) {
 		updated.Stock = 99
 		updated.Category = "updated-category"
 		updated.Specs = map[string]any{"size": "XL"}
-		updated.UpdatedAt = time.Now().UTC().Truncate(time.Millisecond)
+		updated.UpdatedAt = &now
 
 		require.NoError(t, testRepo.Update(context.Background(), updated))
 
