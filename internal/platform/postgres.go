@@ -23,7 +23,7 @@ const PostgresQueryTimeout time.Duration = 3 * time.Second
 // Returns an error if the configuration is invalid, the pool cannot be
 // created, or the database health check fails. The pool is closed if the
 // health check fails.
-func NewConn(addr string, maxOpenConns, maxIdleConns int32, maxIdleTime time.Duration) (*pgxpool.Pool, error) {
+func NewPostgresConn(addr string, maxOpenConns, maxIdleConns int32, maxIdleTime time.Duration) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(addr)
 	if err != nil {
 		return nil, err
