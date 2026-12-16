@@ -134,7 +134,7 @@ type ServerInterface interface {
 	// (GET /orders/{id})
 	GetOrderByID(w http.ResponseWriter, r *http.Request, id string)
 
-	// (PUT /orders/{id})
+	// (PATCH /orders/{id})
 	EditOrder(w http.ResponseWriter, r *http.Request, id string)
 
 	// (GET /user/email/{email})
@@ -146,7 +146,7 @@ type ServerInterface interface {
 	// (GET /user/{id})
 	GetUserByID(w http.ResponseWriter, r *http.Request, id string)
 
-	// (PUT /user/{id})
+	// (PATCH /user/{id})
 	EditUser(w http.ResponseWriter, r *http.Request, id string)
 }
 
@@ -184,7 +184,7 @@ func (_ Unimplemented) GetOrderByID(w http.ResponseWriter, r *http.Request, id s
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// (PUT /orders/{id})
+// (PATCH /orders/{id})
 func (_ Unimplemented) EditOrder(w http.ResponseWriter, r *http.Request, id string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
@@ -204,7 +204,7 @@ func (_ Unimplemented) GetUserByID(w http.ResponseWriter, r *http.Request, id st
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// (PUT /user/{id})
+// (PATCH /user/{id})
 func (_ Unimplemented) EditUser(w http.ResponseWriter, r *http.Request, id string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
@@ -594,7 +594,7 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/user/{id}", wrapper.GetUserByID)
 	})
 	r.Group(func(r chi.Router) {
-		r.Put(options.BaseURL+"/user/{id}", wrapper.EditUser)
+		r.Patch(options.BaseURL+"/user/{id}", wrapper.EditUser)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/user/email/{email}", wrapper.GetUserEmailEmail)
@@ -609,7 +609,7 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/orders/{id}", wrapper.GetOrderByID)
 	})
 	r.Group(func(r chi.Router) {
-		r.Put(options.BaseURL+"/orders/{id}", wrapper.EditOrder)
+		r.Patch(options.BaseURL+"/orders/{id}", wrapper.EditOrder)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/orders/user/{id}", wrapper.GetOrdersUserId)
@@ -1489,7 +1489,7 @@ type StrictServerInterface interface {
 	// (GET /orders/{id})
 	GetOrderByID(ctx context.Context, request GetOrderByIDRequestObject) (GetOrderByIDResponseObject, error)
 
-	// (PUT /orders/{id})
+	// (PATCH /orders/{id})
 	EditOrder(ctx context.Context, request EditOrderRequestObject) (EditOrderResponseObject, error)
 
 	// (GET /user/email/{email})
@@ -1501,7 +1501,7 @@ type StrictServerInterface interface {
 	// (GET /user/{id})
 	GetUserByID(ctx context.Context, request GetUserByIDRequestObject) (GetUserByIDResponseObject, error)
 
-	// (PUT /user/{id})
+	// (PATCH /user/{id})
 	EditUser(ctx context.Context, request EditUserRequestObject) (EditUserResponseObject, error)
 }
 
@@ -1886,10 +1886,10 @@ var swaggerSpec = []string{
 	"IXJMRFiBLSRaSCxbNRI9VJu0h1E5WiHmzsFkHTMd0953ZpyVRr0ErA1VsR8BA0ccPE0DQx/0b0m4AbGP",
 	"gI69ydN9O3lSRTNAC8yHGeHC9tk4WbSgkWtHq2Uk3AGAUQ1QL3P+/iPl6hQ2x8r6qQyKOAatf2j8vX0Y",
 	"LBDAIAWEegW5tfcXReQEoX1VB6LTgQXaRdzrNe/nk/avTif8d4nBB1mI0wf8d8d5uEjs/pR9M+3fniao",
-	"D+e0jTTdpuUfGB+HKwghyQsPUHqM43FT/+FnEs+zZO9M4qkzbisLBm2deW0ctYPNyzs6O9HY59qdmf1Z",
-	"H21qFdCMKz1D1Vu+k2wC+OKdw3lUwqYHv20hbAvhvjga6g0Y7TcWzZ89t1NRG+znPxUNddNQNNRvcyZq",
-	"K8E+4HjXIvOtlKEd49hRS86xprEXv0LdMZy15a4dzt5YU7l6d7sZ1GYbCJxbEFBhPhAx3zU41K/QbPmX",
-	"4cz3bUBGBU0gMx5Z0jvZ9Q3u1alvh13RpByV/w4A",
+	"D+e0jTTdpuUfGB+HKwj2qVI8qUOlxzgeN/kffirxPE32TiWeSuO2smDQVprXRlI72ry8p7MzjX2y3ZnZ",
+	"n/XhplYDzcDSM1S95VvJJoAv3jqcRy1sevTblsK2FO6Lo6HegNF+g9H86XM7F7XBfv5z0VA3jUVD/Tan",
+	"orYS7AOOdy0y30oZ2jmQHbXoHGsee/Fr1B3jWVvw2vHsjbWVq/e3m0FttoHAuQUBFeYjEfNtg0P9Cs2W",
+	"fxnOfN8HZFTQBDLjkSW9k13f4F6f+nbYFU3KUfnvAA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
