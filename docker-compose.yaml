@@ -67,7 +67,14 @@ services:
         networks:
             - vendora-network
         healthcheck:
-            test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+            test:
+                [
+                    "CMD",
+                    "mongosh",
+                    "--quiet",
+                    "--eval",
+                    "db.adminCommand('ping').ok",
+                ]
             interval: 15s
             timeout: 5s
             retries: 3
