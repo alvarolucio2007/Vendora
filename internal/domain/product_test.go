@@ -8,6 +8,7 @@ import (
 
 	"github.com/alvarolucio2007/vendora/internal/domain"
 )
+
 func validProduct() domain.Product {
 	now := time.Now()
 	return domain.Product{
@@ -19,7 +20,7 @@ func validProduct() domain.Product {
 		Stock:        10,
 		Specs:        nil,
 		CreatedAt:    now,
-		UpdatedAt:    now,
+		UpdatedAt:    &now,
 	}
 }
 
