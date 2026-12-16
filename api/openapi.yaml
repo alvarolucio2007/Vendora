@@ -140,7 +140,7 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
-        put:
+        patch:
             tags:
                 - Users
             security:
@@ -364,7 +364,7 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
-        put:
+        patch:
             tags:
                 - Orders
             security:
