@@ -21,7 +21,7 @@ func main() {
 	}
 	dbURL:=os.Getenv("DATABASE_URL")
 	log.Println("trying to connect to DB")
-	db,err:=platform.NewConn(dbURL,20,10,time.Minute)
+	db,err:=platform.NewPostgresConn(dbURL,20,10,time.Minute)
 	if err!=nil{
 		log.Fatalf("%s", err.Error())
 	}
