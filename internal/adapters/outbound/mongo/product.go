@@ -35,6 +35,7 @@ type ProductDocument struct {
 	Specs        map[string]any `bson:"specs"`
 	CreatedAt    time.Time      `bson:"created_at"`
 	UpdatedAt    time.Time      `bson:"updated_at"`
+	Version      int64          `bson:"_v"`
 }
 
 // ProductRepo is the MongoDB adapter for [ports.ProductRepository].
@@ -66,6 +67,8 @@ func NewProductRepo(coll *mongox.Collection[ProductDocument]) *ProductRepo {
 // [domain.Product.Specs] may be nil; in that case the field is stored as null
 // in the document.
 //
+// Returns [domain.ErrProductAlreadyExists] if the product already exists.
+//
 // Returns an error if the insert fails for any reason, including duplicate
 // key violations when a product with the same ID already exists.
 func (p *ProductRepo) Create(ctx context.Context, product domain.Product) error {
@@ -80,10 +83,14 @@ func (p *ProductRepo) Create(ctx context.Context, product domain.Product) error 
 		Stock:        int64(product.Stock),
 		Specs:        product.Specs,
 		CreatedAt:    product.CreatedAt,
-		UpdatedAt:    product.UpdatedAt,
+		UpdatedAt:    *product.UpdatedAt,
+		Version:      0,
 	}
 	_, err := p.coll.Creator().InsertOne(ctx, doc)
 	if err != nil {
+		if mongo.IsDuplicateKeyError(err) {
+			return domain.ErrProductAlreadyExists
+		}
 		return err
 	}
 	return nil
@@ -232,16 +239,29 @@ func (p *ProductRepo) Update(ctx context.Context, product domain.Product) error 
 		Set("category", product.Category).
 		Set("specs", product.Specs).
 		Set("updated_at", product.UpdatedAt).
+		Inc("_v", 1).
 		Build()
 	res, err := p.coll.Updater().
-		Filter(query.Eq("_id", product.ID.String())).
+		Filter(query.And(
+			query.Eq("_id", product.ID.String()),
+			query.Eq("_v", product.Version),
+		)).
 		Updates(upd).
 		UpdateOne(ctx)
 	if err != nil {
 		return err
 	}
 	if res.MatchedCount == 0 {
-		return domain.ErrProductNotFound
+		_, err := p.coll.Finder().
+			Filter(query.Eq("_id", product.ID.String())).
+			FindOne(ctx)
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return domain.ErrProductNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return domain.ErrProductVersionConflict
 	}
 	return nil
 }
@@ -264,6 +284,7 @@ func toDomain(doc ProductDocument) (domain.Product, error) {
 		Stock:        doc.Stock,
 		Specs:        doc.Specs,
 		CreatedAt:    doc.CreatedAt,
-		UpdatedAt:    doc.UpdatedAt,
+		UpdatedAt:    &doc.UpdatedAt,
+		Version:      doc.Version,
 	}, nil
 }
