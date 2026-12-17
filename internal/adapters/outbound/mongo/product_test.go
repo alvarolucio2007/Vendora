@@ -193,6 +193,216 @@ func TestProductRepo_Update(t *testing.T) {
 	})
 }
 
+func TestProductRepo_Create_Version(t *testing.T) {
+	cleanupProducts(t)
+
+	t.Run("should initialize version to zero", func(t *testing.T) {
+		p := newProduct()
+		seedProduct(t, p)
+
+		got, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.Equal(t, int64(0), got.Version)
+	})
+
+	t.Run("should be updateable immediately after create", func(t *testing.T) {
+		p := newProduct()
+		seedProduct(t, p)
+
+		current, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		current.Name = "First Update"
+
+		require.NoError(t, testRepo.Update(context.Background(), current))
+
+		after, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.Equal(t, int64(1), after.Version)
+	})
+}
+
+func TestProductRepo_Update_Version(t *testing.T) {
+	cleanupProducts(t)
+
+	t.Run("should bump version from 0 to 1 on first update", func(t *testing.T) {
+		p := newProduct()
+		seedProduct(t, p)
+
+		current, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.Equal(t, int64(0), current.Version)
+
+		current.Name = "Updated"
+		require.NoError(t, testRepo.Update(context.Background(), current))
+
+		after, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.Equal(t, int64(1), after.Version)
+		require.Equal(t, "Updated", after.Name)
+	})
+
+	t.Run("should bump version sequentially on multiple updates", func(t *testing.T) {
+		p := newProduct()
+		seedProduct(t, p)
+
+		for expectedVersion := int64(1); expectedVersion <= 3; expectedVersion++ {
+			current, err := testRepo.ReadByID(context.Background(), p.ID)
+			require.NoError(t, err)
+			current.Name = "Updated"
+
+			require.NoError(t, testRepo.Update(context.Background(), current))
+
+			after, err := testRepo.ReadByID(context.Background(), p.ID)
+			require.NoError(t, err)
+			require.Equal(t, expectedVersion, after.Version)
+		}
+	})
+
+	t.Run("should return ErrProductVersionConflict when version is stale", func(t *testing.T) {
+		p := newProduct()
+		seedProduct(t, p)
+
+		stale := p
+		stale.Name = "Should Not Apply"
+		stale.Version = 1
+
+		err := testRepo.Update(context.Background(), stale)
+		require.ErrorIs(t, err, domain.ErrProductVersionConflict)
+	})
+
+	t.Run("should not modify document when version conflicts", func(t *testing.T) {
+		p := newProduct()
+		seedProduct(t, p)
+
+		stale := p
+		stale.Name = "Should Not Apply"
+		stale.Version = 5
+
+		err := testRepo.Update(context.Background(), stale)
+		require.ErrorIs(t, err, domain.ErrProductVersionConflict)
+
+		got, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.Equal(t, p.Name, got.Name)
+		require.Equal(t, int64(0), got.Version)
+	})
+
+	t.Run("should return ErrProductNotFound when ID does not exist", func(t *testing.T) {
+		notFound := newProduct()
+
+		err := testRepo.Update(context.Background(), notFound)
+		require.ErrorIs(t, err, domain.ErrProductNotFound)
+		require.NotErrorIs(t, err, domain.ErrProductVersionConflict)
+	})
+
+	t.Run("should distinguish NotFound from VersionConflict when ID exists but version is wrong", func(t *testing.T) {
+		p := newProduct()
+		seedProduct(t, p)
+
+		wrongVersion := p
+		wrongVersion.Version = 999
+
+		err := testRepo.Update(context.Background(), wrongVersion)
+		require.ErrorIs(t, err, domain.ErrProductVersionConflict)
+		require.NotErrorIs(t, err, domain.ErrProductNotFound)
+	})
+
+	t.Run("should succeed after re-reading following a conflict", func(t *testing.T) {
+		p := newProduct()
+		seedProduct(t, p)
+
+		first, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		first.Name = "First"
+		require.NoError(t, testRepo.Update(context.Background(), first))
+
+		stale := p
+		stale.Name = "Stale"
+		require.ErrorIs(t, testRepo.Update(context.Background(), stale), domain.ErrProductVersionConflict)
+
+		second, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.Equal(t, int64(1), second.Version)
+		second.Name = "Second"
+		require.NoError(t, testRepo.Update(context.Background(), second))
+
+		final, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.Equal(t, int64(2), final.Version)
+		require.Equal(t, "Second", final.Name)
+	})
+
+	t.Run("should let only one concurrent writer win", func(t *testing.T) {
+		p := newProduct()
+		seedProduct(t, p)
+
+		readerA, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		readerB, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+
+		readerA.Name = "Writer A"
+		require.NoError(t, testRepo.Update(context.Background(), readerA))
+
+		readerB.Name = "Writer B"
+		err = testRepo.Update(context.Background(), readerB)
+		require.ErrorIs(t, err, domain.ErrProductVersionConflict)
+
+		final, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.Equal(t, "Writer A", final.Name)
+		require.Equal(t, int64(1), final.Version)
+	})
+
+	t.Run("should preserve version across field-specific updates", func(t *testing.T) {
+		p := newProduct()
+		seedProduct(t, p)
+
+		for i := int64(1); i <= 3; i++ {
+			current, err := testRepo.ReadByID(context.Background(), p.ID)
+			require.NoError(t, err)
+			current.Stock = current.Stock + 1
+			require.NoError(t, testRepo.Update(context.Background(), current))
+
+			after, err := testRepo.ReadByID(context.Background(), p.ID)
+			require.NoError(t, err)
+			require.Equal(t, i, after.Version)
+		}
+	})
+}
+
+func TestProductRepo_Version_PreservedInLists(t *testing.T) {
+	cleanupProducts(t)
+
+	p1 := newProduct(func(p *domain.Product) { p.Name = "A" })
+	p2 := newProduct(func(p *domain.Product) { p.Name = "B" })
+	seedProduct(t, p1)
+	seedProduct(t, p2)
+
+	current, err := testRepo.ReadByID(context.Background(), p1.ID)
+	require.NoError(t, err)
+	current.Name = "A Updated"
+	require.NoError(t, testRepo.Update(context.Background(), current))
+
+	t.Run("should preserve version in ListAll", func(t *testing.T) {
+		got, err := testRepo.ListAll(context.Background(), 10, 0)
+		require.NoError(t, err)
+
+		byID := make(map[uuid.UUID]domain.Product, len(got))
+		for _, p := range got {
+			byID[p.ID] = p
+		}
+		require.Equal(t, int64(1), byID[p1.ID].Version)
+		require.Equal(t, int64(0), byID[p2.ID].Version)
+	})
+
+	t.Run("should preserve version in ListByName", func(t *testing.T) {
+		got, err := testRepo.ListByName(context.Background(), "A Updated")
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		require.Equal(t, int64(1), got[0].Version)
+	})
+}
 func TestProductRepo_Delete(t *testing.T) {
 	cleanupProducts(t)
 
