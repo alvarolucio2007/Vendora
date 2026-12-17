@@ -44,13 +44,13 @@ func TestUserService_CreateNewUser(t *testing.T) {
 				require.Equal(t, "alice@example.com", u.Email.String())
 				require.Equal(t, "hashed", string(u.PasswordHash))
 				require.NotEqual(t, uuid.Nil(), u.ID)
-				userId=u.ID
+				userId = u.ID
 				return nil
 			},
 		)
 
-		str,err := svc.CreateNewUser(context.Background(), validPayload)
-		require.Equal(t,str,userId.String())
+		str, err := svc.CreateNewUser(context.Background(), validPayload)
+		require.Equal(t, str, userId.String())
 		require.NoError(t, err)
 	})
 
@@ -63,7 +63,7 @@ func TestUserService_CreateNewUser(t *testing.T) {
 		hasher.EXPECT().Hash(gomock.Any()).Times(0)
 		repo.EXPECT().Create(gomock.Any(), gomock.Any()).Times(0)
 
-		_,err := svc.CreateNewUser(context.Background(), invalidPayload)
+		_, err := svc.CreateNewUser(context.Background(), invalidPayload)
 		require.Error(t, err)
 	})
 
@@ -76,7 +76,7 @@ func TestUserService_CreateNewUser(t *testing.T) {
 		hasher.EXPECT().Hash(gomock.Any()).Times(0)
 		repo.EXPECT().Create(gomock.Any(), gomock.Any()).Times(0)
 
-		_,err := svc.CreateNewUser(context.Background(), invalidPayload)
+		_, err := svc.CreateNewUser(context.Background(), invalidPayload)
 		require.Error(t, err)
 	})
 
@@ -86,7 +86,7 @@ func TestUserService_CreateNewUser(t *testing.T) {
 		hasher.EXPECT().Hash(gomock.Any()).Return("", errors.New("hash error"))
 		repo.EXPECT().Create(gomock.Any(), gomock.Any()).Times(0)
 
-		_,err := svc.CreateNewUser(context.Background(), validPayload)
+		_, err := svc.CreateNewUser(context.Background(), validPayload)
 		require.ErrorContains(t, err, "hash error")
 	})
 
@@ -96,7 +96,7 @@ func TestUserService_CreateNewUser(t *testing.T) {
 		hasher.EXPECT().Hash(gomock.Any()).Return("hashed", nil)
 		repo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(domain.ErrEmailAlreadyExists)
 
-		_,err := svc.CreateNewUser(context.Background(), validPayload)
+		_, err := svc.CreateNewUser(context.Background(), validPayload)
 		require.ErrorIs(t, err, domain.ErrEmailAlreadyExists)
 	})
 }
@@ -117,14 +117,13 @@ func TestUserService_CreateNewUser_EdgeCases(t *testing.T) {
 			func(_ context.Context, u domain.User) error {
 				require.Equal(t, "52998224725", u.CPF.String())
 				require.Equal(t, "alice@example.com", u.Email.String())
-				userId=u.ID
+				userId = u.ID
 				return nil
 			},
 		)
 
-
-		str,err := svc.CreateNewUser(context.Background(), payload)
-		require.Equal(t,str,userId.String())
+		str, err := svc.CreateNewUser(context.Background(), payload)
+		require.Equal(t, str, userId.String())
 		require.NoError(t, err)
 	})
 
@@ -135,7 +134,7 @@ func TestUserService_CreateNewUser_EdgeCases(t *testing.T) {
 		hasher.EXPECT().Hash(gomock.Any()).Return("hashed", nil)
 		repo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(domain.ErrEmailAlreadyExists)
 
-		_,err := svc.CreateNewUser(context.Background(), payload)
+		_, err := svc.CreateNewUser(context.Background(), payload)
 		require.ErrorIs(t, err, domain.ErrEmailAlreadyExists)
 	})
 
@@ -146,7 +145,7 @@ func TestUserService_CreateNewUser_EdgeCases(t *testing.T) {
 		hasher.EXPECT().Hash(gomock.Any()).Return("hashed", nil)
 		repo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(domain.ErrCPFAlreadyExists)
 
-		_,err := svc.CreateNewUser(context.Background(), payload)
+		_, err := svc.CreateNewUser(context.Background(), payload)
 		require.ErrorIs(t, err, domain.ErrCPFAlreadyExists)
 	})
 
@@ -157,7 +156,7 @@ func TestUserService_CreateNewUser_EdgeCases(t *testing.T) {
 		hasher.EXPECT().Hash("").Return("hashed-empty", nil)
 		repo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil)
 
-		_,err := svc.CreateNewUser(context.Background(), payload)
+		_, err := svc.CreateNewUser(context.Background(), payload)
 		require.NoError(t, err)
 	})
 }
@@ -171,7 +170,7 @@ func TestUserService_GetByEmail(t *testing.T) {
 
 		user, err := svc.GetByEmail(context.Background(), "TEST@example.com ")
 		require.NoError(t, err)
-		require.Equal(t, service.UserResponse{ID:expectedUser.ID,Name: expectedUser.Name,CPF:expectedUser.CPF.String(),Email: expectedUser.Email.String()}, user)
+		require.Equal(t, service.UserResponse{ID: expectedUser.ID, Name: expectedUser.Name, CPF: expectedUser.CPF.String(), Email: expectedUser.Email.String()}, user)
 	})
 
 	t.Run("should abort on invalid email", func(t *testing.T) {
@@ -199,10 +198,9 @@ func TestUserService_GetByEmail_EdgeCases(t *testing.T) {
 
 		user, err := svc.GetByEmail(context.Background(), "  TEST@Example.com  ")
 		require.NoError(t, err)
-		require.Equal(t, service.UserResponse{ID:expectedUser.ID,Name: expectedUser.Name,CPF:expectedUser.CPF.String(),Email: expectedUser.Email.String()}, user)
+		require.Equal(t, service.UserResponse{ID: expectedUser.ID, Name: expectedUser.Name, CPF: expectedUser.CPF.String(), Email: expectedUser.Email.String()}, user)
 	})
 }
-
 
 func TestUserService_GetByID(t *testing.T) {
 	t.Run("should return user", func(t *testing.T) {
@@ -214,7 +212,7 @@ func TestUserService_GetByID(t *testing.T) {
 
 		user, err := svc.GetByID(context.Background(), id)
 		require.NoError(t, err)
-		require.Equal(t, service.UserResponse{ID:expectedUser.ID,Name: expectedUser.Name,CPF:expectedUser.CPF.String(),Email: expectedUser.Email.String()}, user)
+		require.Equal(t, service.UserResponse{ID: expectedUser.ID, Name: expectedUser.Name, CPF: expectedUser.CPF.String(), Email: expectedUser.Email.String()}, user)
 	})
 
 	t.Run("should propagate repo error", func(t *testing.T) {

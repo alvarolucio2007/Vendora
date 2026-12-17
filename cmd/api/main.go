@@ -12,30 +12,29 @@ import (
 
 func main() {
 	log.Println("Starting app")
-	symmetricKey,err:=app.GenerateSymmetricKey()
-	if err!=nil{
+	symmetricKey, err := app.GenerateSymmetricKey()
+	if err != nil {
 		log.Fatalf("%s", err.Error())
 	}
-	if err:=app.LoadEnv(".env");err!=nil{
+	if err := app.LoadEnv(".env"); err != nil {
 		log.Fatalf("%s", err.Error())
 	}
-	dbURL:=os.Getenv("DATABASE_URL")
+	dbURL := os.Getenv("DATABASE_URL")
 	log.Println("trying to connect to DB")
-	db,err:=platform.NewPostgresConn(dbURL,20,10,time.Minute)
-	if err!=nil{
+	db, err := platform.NewPostgresConn(dbURL, 20, 10, time.Minute)
+	if err != nil {
 		log.Fatalf("%s", err.Error())
 	}
 	log.Println("db connection successful")
-	defer func() {db.Close()}()
+	defer func() { db.Close() }()
 	log.Println("trying to start server")
 	addr := os.Getenv("SERVER_ADDR")
-	app,err:=app.New(db,symmetricKey)
-	if err!=nil{
+	app, err := app.New(db, symmetricKey)
+	if err != nil {
 		log.Fatalf("%s", err.Error())
 	}
-	if err:=app.Handler.Run(app.Handler.Mount(),addr);err!=nil{
+	if err := app.Handler.Run(app.Handler.Mount(), addr); err != nil {
 		log.Fatalf("%s", err.Error())
 	}
-
 
 }

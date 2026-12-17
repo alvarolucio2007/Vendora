@@ -8,7 +8,8 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
-const MongoQueryTimeout time.Duration = 3 *time.Second
+
+const MongoQueryTimeout time.Duration = 3 * time.Second
 
 func NewMongoConn(addr string) (*mongo.Client, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)

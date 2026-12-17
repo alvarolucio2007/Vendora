@@ -392,7 +392,6 @@ func setupOrderHandlerTest(t *testing.T) (
 	return handler, orderRepo
 }
 
-
 func TestServerHandler_AddOrder(t *testing.T) {
 	validBody := &oapi.AddOrderJSONRequestBody{
 		UserId:     uuid.New().String(),
@@ -473,7 +472,6 @@ func TestServerHandler_AddOrder(t *testing.T) {
 		negativeBody := *validBody
 		negativeBody.TotalCents = -100
 		req := oapi.AddOrderRequestObject{Body: &negativeBody}
-
 
 		resp, err := handler.AddOrder(t.Context(), req)
 		require.NoError(t, err)

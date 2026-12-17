@@ -8,13 +8,13 @@ migrateup:
 migratedown:
 	migrate -path=$(MIGRATIONS_PATH) -database "$(DB_URL)" -verbose down
 test:
-	go test -cover -short ./...
+	vxc test
 run:
 	go run ./...
 sqlc:
 	sqlc generate
 lint:
-	golangci-lint run
+	vxc lint
 gen:
 	go generate ./...
 oapi:

@@ -187,7 +187,7 @@ func TestOrderRepo_CreateOrder(t *testing.T) {
 			name:    "should fail when context is canceled",
 			order:   newTestOrder(userA.ID, domain.StatusPending, 500, now),
 			wantErr: context.Canceled,
-			verify: func(t *testing.T, _ uuid.UUID) {},
+			verify:  func(t *testing.T, _ uuid.UUID) {},
 		},
 		{
 			name: "should create order with items",

@@ -18,8 +18,8 @@ var _ oapi.StrictServerInterface = (*ServerHandler)(nil)
 // ServerHandler implements the generated strict HTTP API by delegating user
 // and order operations to the application services.
 type ServerHandler struct {
-	userService  service.UserService
-	orderService service.OrderService
+	userService   service.UserService
+	orderService  service.OrderService
 	authenticator ports.Authenticator
 }
 
@@ -37,11 +37,11 @@ func NewServerHandler(userService service.UserService, orderService service.Orde
 // success. Other service errors produce a 500 response and are also returned
 // as Go errors.
 func (s *ServerHandler) AddOrder(ctx context.Context, request oapi.AddOrderRequestObject) (oapi.AddOrderResponseObject, error) {
-	orderItems:=make([]service.CreateOrderItemPayload,0,len(request.Body.Items))
-	for _,item:=range request.Body.Items{
-		productIdUUID,err:=uuid.Parse(item.ProductId)
-		if err!=nil{
-			return oapi.AddOrder400JSONResponse{Error: err.Error()},nil
+	orderItems := make([]service.CreateOrderItemPayload, 0, len(request.Body.Items))
+	for _, item := range request.Body.Items {
+		productIdUUID, err := uuid.Parse(item.ProductId)
+		if err != nil {
+			return oapi.AddOrder400JSONResponse{Error: err.Error()}, nil
 		}
 		orderItem := service.CreateOrderItemPayload{ProductID: productIdUUID, ProductName: item.ProductName, SKU: item.Sku, Quantity: int32(item.Quantity), UnitPriceCents: int64(item.UnitPriceCents)}
 		orderItems = append(orderItems, orderItem)
@@ -76,9 +76,9 @@ func (s *ServerHandler) AddOrder(ctx context.Context, request oapi.AddOrderReque
 // response. Errors are represented by response objects rather than returned
 // as Go errors.
 func (s *ServerHandler) DeleteOrder(ctx context.Context, request oapi.DeleteOrderRequestObject) (oapi.DeleteOrderResponseObject, error) {
-	orderUUID,err:=uuid.Parse(request.Id)
-	if err!=nil{
-		return oapi.DeleteOrder400JSONResponse{Error: err.Error()},nil
+	orderUUID, err := uuid.Parse(request.Id)
+	if err != nil {
+		return oapi.DeleteOrder400JSONResponse{Error: err.Error()}, nil
 	}
 	if err := s.orderService.DeleteOrder(ctx, orderUUID); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
@@ -98,9 +98,9 @@ func (s *ServerHandler) DeleteOrder(ctx context.Context, request oapi.DeleteOrde
 // response. Errors are represented by response objects rather than returned
 // as Go errors.
 func (s *ServerHandler) EditOrder(ctx context.Context, request oapi.EditOrderRequestObject) (oapi.EditOrderResponseObject, error) {
-	orderUUID,err:=uuid.Parse(request.Id)
-	if err!=nil{
-		return oapi.EditOrder400JSONResponse{Error: err.Error()},nil
+	orderUUID, err := uuid.Parse(request.Id)
+	if err != nil {
+		return oapi.EditOrder400JSONResponse{Error: err.Error()}, nil
 	}
 	cents := int64(request.Body.TotalCents)
 	payload := service.UpdateOrderPayload{
@@ -138,9 +138,9 @@ func (s *ServerHandler) EditOrder(ctx context.Context, request oapi.EditOrderReq
 // a 500 response. Errors are represented by response objects rather than
 // returned as Go errors.
 func (s *ServerHandler) GetOrderByID(ctx context.Context, request oapi.GetOrderByIDRequestObject) (oapi.GetOrderByIDResponseObject, error) {
-	idUUID,err:=uuid.Parse(request.Id)
-	if err!=nil{
-		return oapi.GetOrderByID400JSONResponse{Error: err.Error()},nil
+	idUUID, err := uuid.Parse(request.Id)
+	if err != nil {
+		return oapi.GetOrderByID400JSONResponse{Error: err.Error()}, nil
 	}
 	order, err := s.orderService.GetOrderByID(ctx, idUUID)
 	if err != nil {
@@ -351,17 +351,17 @@ func (s *ServerHandler) RegisterUser(ctx context.Context, request oapi.RegisterU
 // success. Service errors are represented by response objects rather than
 // returned as Go errors.
 func (s *ServerHandler) Login(ctx context.Context, request oapi.LoginRequestObject) (oapi.LoginResponseObject, error) {
-	token,err:=s.userService.VerifyUser(ctx,string(request.Body.Email),request.Body.Password)
-	if err!=nil{
-		if errors.Is(err,domain.ErrInvalidEmail){
-			return oapi.Login400JSONResponse{Error: err.Error()},nil
+	token, err := s.userService.VerifyUser(ctx, string(request.Body.Email), request.Body.Password)
+	if err != nil {
+		if errors.Is(err, domain.ErrInvalidEmail) {
+			return oapi.Login400JSONResponse{Error: err.Error()}, nil
 		}
-		if errors.Is(err,domain.ErrInvalidCredentials){
-			return oapi.Login401JSONResponse{Error: err.Error()},nil
+		if errors.Is(err, domain.ErrInvalidCredentials) {
+			return oapi.Login401JSONResponse{Error: err.Error()}, nil
 		}
-		return oapi.Login500JSONResponse{Error: err.Error()},nil
+		return oapi.Login500JSONResponse{Error: err.Error()}, nil
 	}
-	return oapi.Login201JSONResponse{Token: token},nil
+	return oapi.Login201JSONResponse{Token: token}, nil
 }
 
 // StrictErrorHandler writes a JSON error response for errors returned by the

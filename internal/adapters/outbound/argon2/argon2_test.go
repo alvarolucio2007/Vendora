@@ -8,12 +8,13 @@ import (
 	"github.com/alvarolucio2007/vendora/internal/adapters/outbound/argon2"
 	"github.com/stretchr/testify/require"
 )
+
 func newTestHasher() *argon2.Argon2Hasher {
 	return &argon2.Argon2Hasher{
-		      1024, // 1 Mb
-		  1,
+		1024, // 1 Mb
 		1,
-	  32,
+		1,
+		32,
 	}
 }
 
@@ -72,10 +73,10 @@ func TestArgon2Hasher_Hash_UniqueSalt(t *testing.T) {
 }
 func TestArgon2Hasher_Check_ValidHash(t *testing.T) {
 	h := newTestHasher()
-	hashedEmpty    := mustHash(t, h, "")
-	hashedSpaces   := mustHash(t, h, "   \t\n  ")
-	hashedCase     := mustHash(t, h, "Password")
-	hashedPadded   := mustHash(t, h, "  password  ")
+	hashedEmpty := mustHash(t, h, "")
+	hashedSpaces := mustHash(t, h, "   \t\n  ")
+	hashedCase := mustHash(t, h, "Password")
+	hashedPadded := mustHash(t, h, "  password  ")
 
 	tests := []struct {
 		name     string
@@ -235,7 +236,7 @@ func TestArgon2Hasher_HashCheck_RoundTrip(t *testing.T) {
 func TestArgon2Hasher_Check_EmptyHashSegment(t *testing.T) {
 	h := newTestHasher()
 	ok, err := h.Check("attacker-controlled", "$argon2id$v=19$m=1024,t=1,p=1$c2FsdA$")
-	require.ErrorIs(t, err,argon2.ErrInvalidHashFormat)
+	require.ErrorIs(t, err, argon2.ErrInvalidHashFormat)
 	require.False(t, ok)
 }
 func TestArgon2Hasher_Check_WrongAlgorithmPrefix(t *testing.T) {

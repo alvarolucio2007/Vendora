@@ -14,6 +14,7 @@ import (
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
 	"github.com/stretchr/testify/require"
 )
+
 var testPasetoSymmetricKey = []byte("0123456789abcdef0123456789abcdef") // 32 bytes
 
 func newTestAuthenticator(t *testing.T) *auth.PasetoAuthenticator {
@@ -76,10 +77,10 @@ func TestPasetoAuthenticator_CreateToken(t *testing.T) {
 	now := time.Now().Truncate(time.Second)
 
 	tests := []struct {
-		name          string
-		claims        ports.Claims
-		wantErr       bool
-		wantSentinel  error
+		name         string
+		claims       ports.Claims
+		wantErr      bool
+		wantSentinel error
 	}{
 		{
 			name: "nil ID",
@@ -384,7 +385,7 @@ func TestPasetoAuthenticator_VerifyToken_MissingFields(t *testing.T) {
 			name: "missing id",
 			setup: func(tok *paseto.Token) {
 				tok.SetString("email", "a@b.c")
-				require.NoError(t,tok.Set("user_id", uuid.New()))
+				require.NoError(t, tok.Set("user_id", uuid.New()))
 			},
 		},
 		{
@@ -392,14 +393,14 @@ func TestPasetoAuthenticator_VerifyToken_MissingFields(t *testing.T) {
 			setup: func(tok *paseto.Token) {
 				tok.SetString("id", "not-a-uuid")
 				tok.SetString("email", "a@b.c")
-				require.NoError(t,tok.Set("user_id", uuid.New()))
+				require.NoError(t, tok.Set("user_id", uuid.New()))
 			},
 		},
 		{
 			name: "missing email",
 			setup: func(tok *paseto.Token) {
 				tok.SetString("id", uuid.New().String())
-				require.NoError(t,tok.Set("user_id", uuid.New()))
+				require.NoError(t, tok.Set("user_id", uuid.New()))
 			},
 		},
 		{
@@ -414,7 +415,7 @@ func TestPasetoAuthenticator_VerifyToken_MissingFields(t *testing.T) {
 			setup: func(tok *paseto.Token) {
 				tok.SetString("id", uuid.New().String())
 				tok.SetString("email", "a@b.c")
-				require.NoError(t,tok.Set("user_id", 42))
+				require.NoError(t, tok.Set("user_id", 42))
 			},
 		},
 	}
@@ -438,17 +439,17 @@ func TestPasetoAuthenticator_RoundTrip(t *testing.T) {
 	cases := []ports.Claims{
 		{
 			ID: uuid.New(), UserID: uuid.New(),
-			Email: "simple@example.com",
+			Email:    "simple@example.com",
 			IssuedAt: now, ExpiresAt: now.Add(time.Hour),
 		},
 		{
 			ID: uuid.NewV7(), UserID: uuid.NewV7(),
-			Email: "user+tag@sub.example.com",
+			Email:    "user+tag@sub.example.com",
 			IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(24 * time.Hour),
 		},
 		{
 			ID: uuid.New(), UserID: uuid.New(),
-			Email: "usuário+日本@exemplo.com",
+			Email:    "usuário+日本@exemplo.com",
 			IssuedAt: now, ExpiresAt: now.Add(time.Hour),
 		},
 	}
