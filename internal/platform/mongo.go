@@ -14,7 +14,7 @@ const MongoQueryTimeout time.Duration = 3 * time.Second
 func NewMongoConn(addr string) (*mongo.Client, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
 	defer cancel()
-	client, err := mongo.Connect(ctx)
+	client, err := mongo.Connect(ctx, options.Client().ApplyURI(addr))
 	if err != nil {
 		return nil, err
 	}
