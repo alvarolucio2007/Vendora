@@ -41,7 +41,10 @@ func main() {
 		}
 	}()
 	mColl := platform.ConnToCollection(mdb, mongoDBName, mongoCollname)
-	platform.EnsureProductIndexes(context.Background(), mColl)
+	err = platform.EnsureProductIndexes(context.Background(), mColl)
+	if err != nil {
+		log.Fatalf("error while indexing mongodb database %v", err)
+	}
 
 	log.Println("mongoDB connection successful")
 	defer func() { db.Close() }()
