@@ -18,15 +18,194 @@ var _ oapi.StrictServerInterface = (*ServerHandler)(nil)
 // ServerHandler implements the generated strict HTTP API by delegating user
 // and order operations to the application services.
 type ServerHandler struct {
-	userService   service.UserService
-	orderService  service.OrderService
-	authenticator ports.Authenticator
+	userService    service.UserService
+	orderService   service.OrderService
+	productService service.ProductService
+	authenticator  ports.Authenticator
 }
 
 // NewServerHandler creates a handler backed by the supplied user service,
 // order service, and authenticator.
-func NewServerHandler(userService service.UserService, orderService service.OrderService, authenticator ports.Authenticator) *ServerHandler {
-	return &ServerHandler{userService: userService, orderService: orderService, authenticator: authenticator}
+func NewServerHandler(userService service.UserService, orderService service.OrderService, productService service.ProductService, authenticator ports.Authenticator) *ServerHandler {
+	return &ServerHandler{userService: userService, orderService: orderService, authenticator: authenticator, productService: productService}
+}
+
+// AddProduct implements [oapi.StrictServerInterface].
+func (s *ServerHandler) AddProduct(ctx context.Context, request oapi.AddProductRequestObject) (oapi.AddProductResponseObject, error) {
+	payload := service.CreateProductPayload{
+		Name:         request.Body.Name,
+		Description:  request.Body.Description,
+		PriceInCents: int64(request.Body.PriceInCents),
+		Category:     request.Body.Category,
+		Stock:        int64(request.Body.Stock),
+	}
+	if request.Body.Specs != nil {
+		payload.Specs = *request.Body.Specs
+	}
+	uuid, err := s.productService.CreateProduct(ctx, payload)
+	if err != nil {
+		if errors.Is(err, domain.ErrInvalidProduct) {
+			return oapi.AddProduct400JSONResponse{Error: err.Error()}, nil
+		}
+		if errors.Is(err, domain.ErrProductAlreadyExists) {
+			return oapi.AddProduct409JSONResponse{Error: err.Error()}, nil
+		}
+		return oapi.AddProduct500JSONResponse{Error: err.Error()}, nil
+	}
+	return oapi.AddProduct201JSONResponse(uuid.String()), nil
+}
+
+// DeleteProduct implements [oapi.StrictServerInterface].
+func (s *ServerHandler) DeleteProduct(ctx context.Context, request oapi.DeleteProductRequestObject) (oapi.DeleteProductResponseObject, error) {
+	uuid, err := uuid.Parse(request.Id)
+	if err != nil {
+		return oapi.DeleteProduct400JSONResponse{Error: err.Error()}, nil
+	}
+	if err := s.productService.Delete(ctx, uuid); err != nil {
+		if errors.Is(err, domain.ErrProductNotFound) {
+			return oapi.DeleteProduct404JSONResponse{Error: err.Error()}, nil
+		}
+		return oapi.DeleteProduct500JSONResponse{Error: err.Error()}, nil
+	}
+	return oapi.DeleteProduct204Response{}, nil
+}
+
+// EditProduct implements [oapi.StrictServerInterface].
+func (s *ServerHandler) EditProduct(ctx context.Context, request oapi.EditProductRequestObject) (oapi.EditProductResponseObject, error) {
+	uuid, err := uuid.Parse(request.Id)
+	if err != nil {
+		return oapi.EditProduct400JSONResponse{Error: err.Error()}, nil
+	}
+	payload := service.UpdateProductPayload{
+		ID:          uuid,
+		Name:        request.Body.Name,
+		Description: request.Body.Description,
+		Category:    request.Body.Category,
+		Specs:       request.Body.Specs,
+		Version:     int64(request.Body.Version),
+	}
+	if request.Body.PriceInCents != nil {
+		price := int64(*request.Body.PriceInCents)
+		payload.PriceInCents = &price
+	}
+	if request.Body.Stock != nil {
+		stock := int64(*request.Body.Stock)
+		payload.Stock = &stock
+	}
+	product, err := s.productService.Update(ctx, payload)
+	if err != nil {
+		if errors.Is(err, domain.ErrInvalidProduct) {
+			return oapi.EditProduct400JSONResponse{Error: err.Error()}, nil
+		}
+		if errors.Is(err, domain.ErrProductNotFound) {
+			return oapi.EditProduct404JSONResponse{Error: err.Error()}, nil
+		}
+		if errors.Is(err, domain.ErrProductVersionConflict) {
+			return oapi.EditProduct409JSONResponse{Error: err.Error()}, nil
+		}
+		return oapi.EditProduct500JSONResponse{Error: err.Error()}, nil
+	}
+	return oapi.EditProduct200JSONResponse{
+		Category:     product.Category,
+		CreatedAt:    product.CreatedAt,
+		Description:  product.Description,
+		Id:           product.ID.String(),
+		Name:         product.Name,
+		PriceInCents: int(product.PriceInCents),
+		Specs:        product.Specs,
+		Stock:        int(product.Stock),
+		UpdatedAt:    product.UpdatedAt,
+		Version:      int(product.Version),
+	}, nil
+}
+
+func (s *ServerHandler) ListProducts(ctx context.Context, request oapi.ListProductsRequestObject) (oapi.ListProductsResponseObject, error) {
+	limit := int64(10)
+	if request.Params.Limit != nil {
+		limit = int64(*request.Params.Limit)
+	}
+	offset := int64(0)
+	if request.Params.Offset != nil {
+		offset = int64(*request.Params.Offset)
+	}
+	products, err := s.productService.ListAll(ctx, limit, offset)
+	if err != nil {
+		if errors.Is(err, domain.ErrInvalidInput) {
+			return oapi.ListProducts400JSONResponse{Error: err.Error()}, nil
+		}
+		return oapi.ListProducts500JSONResponse{Error: err.Error()}, nil
+	}
+	resp := make(oapi.ListProducts200JSONResponse, 0, len(products))
+	for _, p := range products {
+		response := oapi.Product{
+			Category:     p.Category,
+			CreatedAt:    p.CreatedAt,
+			Description:  p.Description,
+			Id:           p.ID.String(),
+			Name:         p.Name,
+			PriceInCents: int(p.PriceInCents),
+			Specs:        p.Specs,
+			Stock:        int(p.Stock),
+			UpdatedAt:    p.UpdatedAt,
+			Version:      int(p.Version),
+		}
+		resp = append(resp, response)
+	}
+	return resp, nil
+}
+
+func (s *ServerHandler) ListProductsByName(ctx context.Context, request oapi.ListProductsByNameRequestObject) (oapi.ListProductsByNameResponseObject, error) {
+	products, err := s.productService.ListByName(ctx, request.Params.Name)
+	if err != nil {
+		if errors.Is(err, domain.ErrInvalidInput) {
+			return oapi.ListProductsByName400JSONResponse{Error: err.Error()}, nil
+		}
+		return oapi.ListProductsByName500JSONResponse{Error: err.Error()}, nil
+	}
+	resp := make(oapi.ListProductsByName200JSONResponse, 0, len(products))
+	for _, p := range products {
+		response := oapi.Product{
+			Category:     p.Category,
+			CreatedAt:    p.CreatedAt,
+			Description:  p.Description,
+			Id:           p.ID.String(),
+			Name:         p.Name,
+			PriceInCents: int(p.PriceInCents),
+			Specs:        p.Specs,
+			Stock:        int(p.Stock),
+			UpdatedAt:    p.UpdatedAt,
+			Version:      int(p.Version),
+		}
+		resp = append(resp, response)
+	}
+	return resp, nil
+}
+
+func (s *ServerHandler) GetProductByID(ctx context.Context, request oapi.GetProductByIDRequestObject) (oapi.GetProductByIDResponseObject, error) {
+	id, err := uuid.Parse(request.Id)
+	if err != nil {
+		return oapi.GetProductByID400JSONResponse{Error: err.Error()}, nil
+	}
+	product, err := s.productService.ReadByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, domain.ErrProductNotFound) {
+			return oapi.GetProductByID404JSONResponse{Error: err.Error()}, nil
+		}
+		return oapi.GetProductByID500JSONResponse{Error: err.Error()}, nil
+	}
+	response := oapi.Product{
+		Category:     product.Category,
+		CreatedAt:    product.CreatedAt,
+		Description:  product.Description,
+		Id:           product.ID.String(),
+		Name:         product.Name,
+		PriceInCents: int(product.PriceInCents),
+		Specs:        product.Specs,
+		Stock:        int(product.Stock),
+		UpdatedAt:    product.UpdatedAt,
+		Version:      int(product.Version),
+	}
+	return oapi.GetProductByID200JSONResponse(response), nil
 }
 
 // AddOrder implements [StrictServerInterface] by creating an order and its
@@ -102,27 +281,32 @@ func (s *ServerHandler) EditOrder(ctx context.Context, request oapi.EditOrderReq
 	if err != nil {
 		return oapi.EditOrder400JSONResponse{Error: err.Error()}, nil
 	}
-	cents := int64(request.Body.TotalCents)
-	payload := service.UpdateOrderPayload{
-		ID:         orderUUID,
-		TotalCents: &cents,
+
+	payload := service.UpdateOrderPayload{ID: orderUUID}
+
+	if request.Body.TotalCents != nil {
+		cents := int64(*request.Body.TotalCents)
+		payload.TotalCents = &cents
 	}
-	if request.Body.Status != "" {
-		payload.Status = &request.Body.Status
+
+	if request.Body.Status != nil && *request.Body.Status != "" {
+		payload.Status = request.Body.Status
 	}
-	if request.Body.UserId != "" {
-		userID, err := uuid.Parse(request.Body.UserId)
+
+	if request.Body.UserId != nil && *request.Body.UserId != "" {
+		userID, err := uuid.Parse(*request.Body.UserId)
 		if err != nil {
 			return oapi.EditOrder400JSONResponse{Error: err.Error()}, nil
 		}
 		payload.UserID = &userID
 	}
+
 	if err := s.orderService.UpdateOrder(ctx, payload); err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			return oapi.EditOrder404JSONResponse{Error: err.Error()}, nil
-		}
 		if errors.Is(err, domain.ErrInvalidStatus) {
 			return oapi.EditOrder400JSONResponse{Error: err.Error()}, nil
+		}
+		if errors.Is(err, domain.ErrOrderNotFound) || errors.Is(err, domain.ErrNotFound) {
+			return oapi.EditOrder404JSONResponse{Error: err.Error()}, nil
 		}
 		return oapi.EditOrder500JSONResponse{Error: err.Error()}, nil
 	}
