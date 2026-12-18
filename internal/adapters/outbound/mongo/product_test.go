@@ -531,7 +531,7 @@ func TestProductRepo_ListByName(t *testing.T) {
 		got, err := testRepo.ListByName(context.Background(), "laptop")
 		require.NoError(t, err)
 		require.NotNil(t, got)
-		require.Empty(t, got)
+		require.Equal(t, 2, len(got))
 	})
 
 	t.Run("should fail with canceled context", func(t *testing.T) {
