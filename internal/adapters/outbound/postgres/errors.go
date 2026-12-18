@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
+
 func translateUserError(err error) error {
 	if err == nil {
 		return nil
@@ -23,10 +24,10 @@ func translateUserError(err error) error {
 			case "users_cpf_key":
 				return domain.ErrCPFAlreadyExists
 			}
-		case  "23514":
-			switch pgErr.ConstraintName{
-				case "users_cpf_format":
-					return domain.ErrInvalidCPF
+		case "23514":
+			switch pgErr.ConstraintName {
+			case "users_cpf_format":
+				return domain.ErrInvalidCPF
 			}
 		}
 

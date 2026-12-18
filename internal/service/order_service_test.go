@@ -131,7 +131,7 @@ func TestOrderService_CreateOrder(t *testing.T) {
 		}
 		repo.EXPECT().CreateOrder(gomock.Any(), gomock.Any()).MaxTimes(0)
 		_, err := svc.CreateOrder(t.Context(), payload)
-		require.ErrorIs(t,err,domain.ErrInvalidInput)
+		require.ErrorIs(t, err, domain.ErrInvalidInput)
 	})
 
 	t.Run("should propagate repo error", func(t *testing.T) {

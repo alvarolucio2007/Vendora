@@ -108,7 +108,7 @@ func (o *OrderRepo) DeleteOrder(ctx context.Context, orderID uuid.UUID) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
 	if err := o.queries.DeleteOrder(ctx, orderID); err != nil {
-			return translateOrderError(err)
+		return translateOrderError(err)
 	}
 	return nil
 }
@@ -129,12 +129,12 @@ func (o *OrderRepo) GetOrderByID(ctx context.Context, orderID uuid.UUID) (domain
 
 	pgOrder, err := o.queries.GetOrderByID(ctx, orderID)
 	if err != nil {
-		return domain.Order{},translateOrderError(err)
+		return domain.Order{}, translateOrderError(err)
 	}
 
 	pgItems, err := o.queries.GetOrderItemsByOrderID(ctx, orderID)
 	if err != nil {
-		return domain.Order{},translateOrderError(err)
+		return domain.Order{}, translateOrderError(err)
 	}
 
 	items := make([]domain.OrderItem, 0, len(pgItems))
@@ -156,7 +156,7 @@ func (o *OrderRepo) GetOrderByID(ctx context.Context, orderID uuid.UUID) (domain
 
 	status, err := domain.ToStatus(pgOrder.Status)
 	if err != nil {
-		return domain.Order{},translateOrderError(err)
+		return domain.Order{}, translateOrderError(err)
 	}
 
 	return domain.Order{

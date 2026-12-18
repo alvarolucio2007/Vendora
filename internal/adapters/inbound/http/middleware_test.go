@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 )
+
 func TestAuthStrictMiddleware(t *testing.T) {
 	noopNext := func(_ context.Context, _ http.ResponseWriter, _ *http.Request, _ any) (any, error) {
 		return "ok", nil

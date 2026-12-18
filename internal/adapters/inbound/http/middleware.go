@@ -17,15 +17,21 @@ import (
 // protectedOperations lists the OpenAPI operation IDs that require a valid
 // Bearer token before invoking the underlying handler.
 var protectedOperations = map[string]bool{
-	"GetUserByID":       true,
-	"EditUser":          true,
-	"DeleteUser":        true,
-	"GetUserEmailEmail": true,
-	"AddOrder":          true,
-	"GetOrderByID":      true,
-	"EditOrder":         true,
-	"DeleteOrder":       true,
-	"GetOrdersUserId":   true,
+	"GetUserByID":        true,
+	"EditUser":           true,
+	"DeleteUser":         true,
+	"GetUserEmailEmail":  true,
+	"AddOrder":           true,
+	"GetOrderByID":       true,
+	"EditOrder":          true,
+	"DeleteOrder":        true,
+	"GetOrdersUserId":    true,
+	"AddProduct":         true,
+	"GetProductByID":     true,
+	"EditProduct":        true,
+	"DeleteProduct":      true,
+	"ListProducts":       true,
+	"ListProductsByName": true,
 }
 
 type userKey string

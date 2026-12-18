@@ -32,7 +32,9 @@ func setupHandlerTest(t *testing.T) (
 	orderRepo := mocks.NewMockOrderRepository(ctrl)
 	userSvc := service.NewUserService(userRepo, hasher, auth)
 	orderSvc := service.NewOrderService(orderRepo)
-	handler := api.NewServerHandler(*userSvc, *orderSvc, auth)
+	productRepo := mocks.NewMockProductRepository(ctrl)
+	productSvc := service.NewProductService(productRepo)
+	handler := api.NewServerHandler(*userSvc, *orderSvc, *productSvc, auth)
 	return handler, userRepo, hasher, auth
 }
 
@@ -388,17 +390,18 @@ func setupOrderHandlerTest(t *testing.T) (
 	orderRepo := mocks.NewMockOrderRepository(ctrl)
 	userSvc := service.NewUserService(userRepo, hasher, auth)
 	orderSvc := service.NewOrderService(orderRepo)
-	handler := api.NewServerHandler(*userSvc, *orderSvc, auth)
+	productRepo := mocks.NewMockProductRepository(ctrl)
+	productSvc := service.NewProductService(productRepo)
+	handler := api.NewServerHandler(*userSvc, *orderSvc, *productSvc, auth)
 	return handler, orderRepo
 }
-
 
 func TestServerHandler_AddOrder(t *testing.T) {
 	validBody := &oapi.AddOrderJSONRequestBody{
 		UserId:     uuid.New().String(),
 		Status:     "pending",
 		TotalCents: 5000,
-		Items: []oapi.OrderItem{
+		Items: []oapi.OrderItemRequest{
 			{
 				ProductId:      uuid.New().String(),
 				ProductName:    "Item 1",
@@ -434,7 +437,7 @@ func TestServerHandler_AddOrder(t *testing.T) {
 	t.Run("should return 400 on invalid product ID", func(t *testing.T) {
 		handler, _ := setupOrderHandlerTest(t)
 		invalidBody := *validBody
-		invalidBody.Items = []oapi.OrderItem{
+		invalidBody.Items = []oapi.OrderItemRequest{
 			{ProductId: "invalid-uuid", Quantity: 1, UnitPriceCents: 100},
 		}
 		req := oapi.AddOrderRequestObject{Body: &invalidBody}
@@ -458,7 +461,7 @@ func TestServerHandler_AddOrder(t *testing.T) {
 	t.Run("should return 201 with empty items list", func(t *testing.T) {
 		handler, repo := setupOrderHandlerTest(t)
 		emptyItemsBody := *validBody
-		emptyItemsBody.Items = []oapi.OrderItem{}
+		emptyItemsBody.Items = []oapi.OrderItemRequest{}
 		req := oapi.AddOrderRequestObject{Body: &emptyItemsBody}
 
 		repo.EXPECT().CreateOrder(gomock.Any(), gomock.Any()).Return(nil)
@@ -473,7 +476,6 @@ func TestServerHandler_AddOrder(t *testing.T) {
 		negativeBody := *validBody
 		negativeBody.TotalCents = -100
 		req := oapi.AddOrderRequestObject{Body: &negativeBody}
-
 
 		resp, err := handler.AddOrder(t.Context(), req)
 		require.NoError(t, err)
@@ -551,10 +553,11 @@ func TestServerHandler_EditOrder(t *testing.T) {
 
 	t.Run("should return 400 on invalid user ID", func(t *testing.T) {
 		handler, _ := setupOrderHandlerTest(t)
+		invalidUUID := "invalid-uuid"
 		req := oapi.EditOrderRequestObject{
 			Id: uuid.New().String(),
 			Body: &oapi.EditOrderJSONRequestBody{
-				UserId: "invalid-uuid",
+				UserId: &invalidUUID,
 			},
 		}
 
@@ -565,10 +568,11 @@ func TestServerHandler_EditOrder(t *testing.T) {
 
 	t.Run("should return 400 on invalid status", func(t *testing.T) {
 		handler, _ := setupOrderHandlerTest(t)
+		invalidStatus := "invalid-status"
 		req := oapi.EditOrderRequestObject{
 			Id: uuid.New().String(),
 			Body: &oapi.EditOrderJSONRequestBody{
-				Status: "invalid-status",
+				Status: &invalidStatus,
 			},
 		}
 
@@ -580,11 +584,13 @@ func TestServerHandler_EditOrder(t *testing.T) {
 	t.Run("should return 204 on success", func(t *testing.T) {
 		handler, repo := setupOrderHandlerTest(t)
 		id := uuid.New()
+		status := "paid"
+		totalCents := 1500
 		req := oapi.EditOrderRequestObject{
 			Id: id.String(),
 			Body: &oapi.EditOrderJSONRequestBody{
-				Status:     "paid",
-				TotalCents: 1500,
+				Status:     &status,
+				TotalCents: &totalCents,
 			},
 		}
 
@@ -613,10 +619,11 @@ func TestServerHandler_EditOrder(t *testing.T) {
 	t.Run("should return 404 on not found", func(t *testing.T) {
 		handler, repo := setupOrderHandlerTest(t)
 		id := uuid.New()
+		notFoundStatus := "cancelled"
 		req := oapi.EditOrderRequestObject{
 			Id: id.String(),
 			Body: &oapi.EditOrderJSONRequestBody{
-				Status: "cancelled",
+				Status: &notFoundStatus,
 			},
 		}
 
@@ -630,10 +637,11 @@ func TestServerHandler_EditOrder(t *testing.T) {
 	t.Run("should return 500 on db failure", func(t *testing.T) {
 		handler, repo := setupOrderHandlerTest(t)
 		id := uuid.New()
+		totalCents := 100
 		req := oapi.EditOrderRequestObject{
 			Id: id.String(),
 			Body: &oapi.EditOrderJSONRequestBody{
-				TotalCents: 100,
+				TotalCents: &totalCents,
 			},
 		}
 
@@ -1041,5 +1049,629 @@ func TestServerHandler_Login(t *testing.T) {
 		resp, err := handler.Login(t.Context(), req)
 		require.NoError(t, err)
 		require.IsType(t, oapi.Login500JSONResponse{}, resp)
+	})
+}
+
+func setupProductHandlerTest(t *testing.T) (
+	*api.ServerHandler,
+	*mocks.MockProductRepository,
+) {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	userRepo := mocks.NewMockUserRepository(ctrl)
+	hasher := mocks.NewMockHasher(ctrl)
+	auth := mocks.NewMockAuthenticator(ctrl)
+	orderRepo := mocks.NewMockOrderRepository(ctrl)
+	productRepo := mocks.NewMockProductRepository(ctrl)
+	userSvc := service.NewUserService(userRepo, hasher, auth)
+	orderSvc := service.NewOrderService(orderRepo)
+	productSvc := service.NewProductService(productRepo)
+	handler := api.NewServerHandler(*userSvc, *orderSvc, *productSvc, auth)
+	return handler, productRepo
+}
+
+func existingProductForHandler(version int64) domain.Product {
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	return domain.Product{
+		ID:           uuid.New(),
+		Name:         "Original",
+		Description:  "Original description",
+		PriceInCents: 1000,
+		Category:     "original",
+		Stock:        5,
+		Specs:        map[string]any{"a": 1},
+		CreatedAt:    now,
+		UpdatedAt:    &now,
+		Version:      version,
+	}
+}
+
+func TestServerHandler_AddProduct(t *testing.T) {
+	t.Run("should return 201 on success", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		specs := map[string]any{"color": "blue"}
+		req := oapi.AddProductRequestObject{
+			Body: &oapi.CreateProductRequest{
+				Name:         "Widget",
+				Description:  "A widget",
+				PriceInCents: 1000,
+				Category:     "gadgets",
+				Stock:        10,
+				Specs:        &specs,
+			},
+		}
+
+		repo.EXPECT().Create(gomock.Any(), gomock.AssignableToTypeOf(domain.Product{})).
+			DoAndReturn(func(_ context.Context, p domain.Product) error {
+				require.Equal(t, "Widget", p.Name)
+				require.Equal(t, "A widget", p.Description)
+				require.Equal(t, int64(1000), p.PriceInCents)
+				require.Equal(t, "gadgets", p.Category)
+				require.Equal(t, int64(10), p.Stock)
+				require.Equal(t, specs, p.Specs)
+				require.Equal(t, int64(0), p.Version)
+				return nil
+			})
+
+		resp, err := handler.AddProduct(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.AddProduct201JSONResponse(""), resp)
+	})
+
+	t.Run("should accept nil specs without panicking", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		req := oapi.AddProductRequestObject{
+			Body: &oapi.CreateProductRequest{
+				Name:         "Widget",
+				Description:  "desc",
+				PriceInCents: 1000,
+				Category:     "cat",
+				Stock:        10,
+				Specs:        nil,
+			},
+		}
+
+		repo.EXPECT().Create(gomock.Any(), gomock.AssignableToTypeOf(domain.Product{})).
+			DoAndReturn(func(_ context.Context, p domain.Product) error {
+				require.Nil(t, p.Specs)
+				return nil
+			})
+
+		resp, err := handler.AddProduct(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.AddProduct201JSONResponse(""), resp)
+	})
+
+	t.Run("should return 400 on invalid product", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		req := oapi.AddProductRequestObject{
+			Body: &oapi.CreateProductRequest{
+				Name:         "Widget",
+				Description:  "desc",
+				PriceInCents: -1,
+				Category:     "cat",
+				Stock:        10,
+				Specs:        nil,
+			},
+		}
+
+		repo.EXPECT().Create(gomock.Any(), gomock.Any()).Times(0)
+
+		resp, err := handler.AddProduct(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.AddProduct400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 409 on already exists", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		req := oapi.AddProductRequestObject{
+			Body: &oapi.CreateProductRequest{
+				Name:         "Widget",
+				Description:  "desc",
+				PriceInCents: 1000,
+				Category:     "cat",
+				Stock:        10,
+				Specs:        nil,
+			},
+		}
+
+		repo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(domain.ErrProductAlreadyExists)
+
+		resp, err := handler.AddProduct(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.AddProduct409JSONResponse{}, resp)
+	})
+
+	t.Run("should return 500 on generic db error", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		req := oapi.AddProductRequestObject{
+			Body: &oapi.CreateProductRequest{
+				Name:         "Widget",
+				Description:  "desc",
+				PriceInCents: 1000,
+				Category:     "cat",
+				Stock:        10,
+				Specs:        nil,
+			},
+		}
+
+		repo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(errors.New("mongo down"))
+
+		resp, err := handler.AddProduct(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.AddProduct500JSONResponse{}, resp)
+	})
+}
+
+func TestServerHandler_GetProductByID(t *testing.T) {
+	t.Run("should return 200 with product", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		existing := existingProductForHandler(3)
+		req := oapi.GetProductByIDRequestObject{Id: existing.ID.String()}
+
+		repo.EXPECT().ReadByID(gomock.Any(), existing.ID).Return(existing, nil)
+
+		resp, err := handler.GetProductByID(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.GetProductByID200JSONResponse{}, resp)
+
+		jsonResp := resp.(oapi.GetProductByID200JSONResponse)
+		require.Equal(t, existing.ID.String(), jsonResp.Id)
+		require.Equal(t, "Original", jsonResp.Name)
+		require.Equal(t, "Original description", jsonResp.Description)
+		require.Equal(t, 1000, jsonResp.PriceInCents)
+		require.Equal(t, "original", jsonResp.Category)
+		require.Equal(t, 5, jsonResp.Stock)
+		require.Equal(t, 3, jsonResp.Version)
+	})
+
+	t.Run("should return 400 on invalid UUID", func(t *testing.T) {
+		handler, _ := setupProductHandlerTest(t)
+		req := oapi.GetProductByIDRequestObject{Id: "not-a-uuid"}
+
+		resp, err := handler.GetProductByID(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.GetProductByID400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 404 on not found", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		id := uuid.New()
+		req := oapi.GetProductByIDRequestObject{Id: id.String()}
+
+		repo.EXPECT().ReadByID(gomock.Any(), id).Return(domain.Product{}, domain.ErrProductNotFound)
+
+		resp, err := handler.GetProductByID(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.GetProductByID404JSONResponse{}, resp)
+	})
+
+	t.Run("should return 500 on generic error", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		id := uuid.New()
+		req := oapi.GetProductByIDRequestObject{Id: id.String()}
+
+		repo.EXPECT().ReadByID(gomock.Any(), id).Return(domain.Product{}, errors.New("db timeout"))
+
+		resp, err := handler.GetProductByID(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.GetProductByID500JSONResponse{}, resp)
+	})
+}
+
+func TestServerHandler_EditProduct(t *testing.T) {
+	t.Run("should return 200 with bumped version on success", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		existing := existingProductForHandler(5)
+		req := oapi.EditProductRequestObject{
+			Id:   existing.ID.String(),
+			Body: &oapi.UpdateProductRequest{Version: 5},
+		}
+
+		repo.EXPECT().ReadByID(gomock.Any(), existing.ID).Return(existing, nil)
+		repo.EXPECT().Update(gomock.Any(), gomock.AssignableToTypeOf(domain.Product{})).
+			DoAndReturn(func(_ context.Context, p domain.Product) error {
+				require.Equal(t, int64(5), p.Version)
+				return nil
+			})
+
+		resp, err := handler.EditProduct(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.EditProduct200JSONResponse{}, resp)
+
+		jsonResp := resp.(oapi.EditProduct200JSONResponse)
+		require.Equal(t, 6, jsonResp.Version)
+	})
+
+	t.Run("should apply name, description, and category when provided", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		existing := existingProductForHandler(0)
+		newName := "New Name"
+		newDesc := "New Description"
+		newCategory := "new-category"
+		req := oapi.EditProductRequestObject{
+			Id: existing.ID.String(),
+			Body: &oapi.UpdateProductRequest{
+				Name:        &newName,
+				Description: &newDesc,
+				Category:    &newCategory,
+				Version:     0,
+			},
+		}
+
+		repo.EXPECT().ReadByID(gomock.Any(), existing.ID).Return(existing, nil)
+		repo.EXPECT().Update(gomock.Any(), gomock.AssignableToTypeOf(domain.Product{})).
+			DoAndReturn(func(_ context.Context, p domain.Product) error {
+				require.Equal(t, "New Name", p.Name)
+				require.Equal(t, "New Description", p.Description)
+				require.Equal(t, "new-category", p.Category)
+				return nil
+			})
+
+		resp, err := handler.EditProduct(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.EditProduct200JSONResponse{}, resp)
+	})
+
+	t.Run("should convert price and stock pointers to int64", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		existing := existingProductForHandler(0)
+		newPrice := 2000
+		newStock := 20
+		req := oapi.EditProductRequestObject{
+			Id: existing.ID.String(),
+			Body: &oapi.UpdateProductRequest{
+				PriceInCents: &newPrice,
+				Stock:        &newStock,
+				Version:      0,
+			},
+		}
+
+		repo.EXPECT().ReadByID(gomock.Any(), existing.ID).Return(existing, nil)
+		repo.EXPECT().Update(gomock.Any(), gomock.AssignableToTypeOf(domain.Product{})).
+			DoAndReturn(func(_ context.Context, p domain.Product) error {
+				require.Equal(t, int64(2000), p.PriceInCents)
+				require.Equal(t, int64(20), p.Stock)
+				return nil
+			})
+
+		resp, err := handler.EditProduct(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.EditProduct200JSONResponse{}, resp)
+	})
+
+	t.Run("should not touch omitted fields", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		existing := existingProductForHandler(0)
+		req := oapi.EditProductRequestObject{
+			Id:   existing.ID.String(),
+			Body: &oapi.UpdateProductRequest{Version: 0},
+		}
+
+		repo.EXPECT().ReadByID(gomock.Any(), existing.ID).Return(existing, nil)
+		repo.EXPECT().Update(gomock.Any(), gomock.AssignableToTypeOf(domain.Product{})).
+			DoAndReturn(func(_ context.Context, p domain.Product) error {
+				require.Equal(t, "Original", p.Name)
+				require.Equal(t, "Original description", p.Description)
+				require.Equal(t, int64(1000), p.PriceInCents)
+				require.Equal(t, "original", p.Category)
+				require.Equal(t, int64(5), p.Stock)
+				return nil
+			})
+
+		resp, err := handler.EditProduct(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.EditProduct200JSONResponse{}, resp)
+	})
+
+	t.Run("should return 400 on invalid UUID", func(t *testing.T) {
+		handler, _ := setupProductHandlerTest(t)
+		req := oapi.EditProductRequestObject{
+			Id:   "not-a-uuid",
+			Body: &oapi.UpdateProductRequest{Version: 0},
+		}
+
+		resp, err := handler.EditProduct(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.EditProduct400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 400 on invalid product", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		existing := existingProductForHandler(0)
+		negPrice := -100
+		req := oapi.EditProductRequestObject{
+			Id: existing.ID.String(),
+			Body: &oapi.UpdateProductRequest{
+				PriceInCents: &negPrice,
+				Version:      0,
+			},
+		}
+
+		repo.EXPECT().ReadByID(gomock.Any(), existing.ID).Return(existing, nil)
+		repo.EXPECT().Update(gomock.Any(), gomock.Any()).Times(0)
+
+		resp, err := handler.EditProduct(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.EditProduct400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 404 on not found", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		id := uuid.New()
+		req := oapi.EditProductRequestObject{
+			Id:   id.String(),
+			Body: &oapi.UpdateProductRequest{Version: 0},
+		}
+
+		repo.EXPECT().ReadByID(gomock.Any(), id).Return(domain.Product{}, domain.ErrProductNotFound)
+
+		resp, err := handler.EditProduct(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.EditProduct404JSONResponse{}, resp)
+	})
+
+	t.Run("should return 409 on version conflict", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		existing := existingProductForHandler(3)
+		req := oapi.EditProductRequestObject{
+			Id:   existing.ID.String(),
+			Body: &oapi.UpdateProductRequest{Version: 3},
+		}
+
+		repo.EXPECT().ReadByID(gomock.Any(), existing.ID).Return(existing, nil)
+		repo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(domain.ErrProductVersionConflict)
+
+		resp, err := handler.EditProduct(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.EditProduct409JSONResponse{}, resp)
+	})
+
+	t.Run("should return 500 on generic db error", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		existing := existingProductForHandler(0)
+		req := oapi.EditProductRequestObject{
+			Id:   existing.ID.String(),
+			Body: &oapi.UpdateProductRequest{Version: 0},
+		}
+
+		repo.EXPECT().ReadByID(gomock.Any(), existing.ID).Return(existing, nil)
+		repo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(errors.New("db timeout"))
+
+		resp, err := handler.EditProduct(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.EditProduct500JSONResponse{}, resp)
+	})
+}
+
+func TestServerHandler_DeleteProduct(t *testing.T) {
+	t.Run("should return 204 on success", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		id := uuid.New()
+		req := oapi.DeleteProductRequestObject{Id: id.String()}
+
+		repo.EXPECT().Delete(gomock.Any(), id).Return(nil)
+
+		resp, err := handler.DeleteProduct(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.DeleteProduct204Response{}, resp)
+	})
+
+	t.Run("should return 400 on invalid UUID", func(t *testing.T) {
+		handler, _ := setupProductHandlerTest(t)
+		req := oapi.DeleteProductRequestObject{Id: "not-a-uuid"}
+
+		resp, err := handler.DeleteProduct(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.DeleteProduct400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 404 on not found", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		id := uuid.New()
+		req := oapi.DeleteProductRequestObject{Id: id.String()}
+
+		repo.EXPECT().Delete(gomock.Any(), id).Return(domain.ErrProductNotFound)
+
+		resp, err := handler.DeleteProduct(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.DeleteProduct404JSONResponse{}, resp)
+	})
+
+	t.Run("should return 500 on generic error", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		id := uuid.New()
+		req := oapi.DeleteProductRequestObject{Id: id.String()}
+
+		repo.EXPECT().Delete(gomock.Any(), id).Return(errors.New("db error"))
+
+		resp, err := handler.DeleteProduct(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.DeleteProduct500JSONResponse{}, resp)
+	})
+}
+
+func TestServerHandler_ListProducts(t *testing.T) {
+	t.Run("should use defaults when no query params provided", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		req := oapi.ListProductsRequestObject{}
+
+		repo.EXPECT().ListAll(gomock.Any(), int64(10), int64(0)).Return([]domain.Product{}, nil)
+
+		resp, err := handler.ListProducts(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.ListProducts200JSONResponse{}, resp)
+	})
+
+	t.Run("should use provided limit", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		limit := 5
+		req := oapi.ListProductsRequestObject{
+			Params: oapi.ListProductsParams{Limit: &limit},
+		}
+
+		repo.EXPECT().ListAll(gomock.Any(), int64(5), int64(0)).Return([]domain.Product{}, nil)
+
+		resp, err := handler.ListProducts(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.ListProducts200JSONResponse{}, resp)
+	})
+
+	t.Run("should use provided offset", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		offset := 50
+		req := oapi.ListProductsRequestObject{
+			Params: oapi.ListProductsParams{Offset: &offset},
+		}
+
+		repo.EXPECT().ListAll(gomock.Any(), int64(10), int64(50)).Return([]domain.Product{}, nil)
+
+		resp, err := handler.ListProducts(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.ListProducts200JSONResponse{}, resp)
+	})
+
+	t.Run("should use both limit and offset", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		limit := 20
+		offset := 40
+		req := oapi.ListProductsRequestObject{
+			Params: oapi.ListProductsParams{Limit: &limit, Offset: &offset},
+		}
+
+		repo.EXPECT().ListAll(gomock.Any(), int64(20), int64(40)).Return([]domain.Product{}, nil)
+
+		resp, err := handler.ListProducts(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.ListProducts200JSONResponse{}, resp)
+	})
+
+	t.Run("should pass limit through unchanged (capping is service responsibility)", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		limit := 200
+		req := oapi.ListProductsRequestObject{
+			Params: oapi.ListProductsParams{Limit: &limit},
+		}
+
+		repo.EXPECT().ListAll(gomock.Any(), int64(100), int64(0)).Return([]domain.Product{}, nil)
+
+		resp, err := handler.ListProducts(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.ListProducts200JSONResponse{}, resp)
+	})
+
+	t.Run("should return products in response", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		product := existingProductForHandler(2)
+		req := oapi.ListProductsRequestObject{}
+
+		repo.EXPECT().ListAll(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return([]domain.Product{product}, nil)
+
+		resp, err := handler.ListProducts(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.ListProducts200JSONResponse{}, resp)
+
+		jsonResp := resp.(oapi.ListProducts200JSONResponse)
+		require.Len(t, jsonResp, 1)
+		require.Equal(t, product.ID.String(), jsonResp[0].Id)
+		require.Equal(t, 2, jsonResp[0].Version)
+	})
+
+	t.Run("should return 400 on invalid input (limit 0)", func(t *testing.T) {
+		handler, _ := setupProductHandlerTest(t)
+		limit := 0
+		req := oapi.ListProductsRequestObject{
+			Params: oapi.ListProductsParams{Limit: &limit},
+		}
+
+		resp, err := handler.ListProducts(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.ListProducts400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 400 on invalid input (negative offset)", func(t *testing.T) {
+		handler, _ := setupProductHandlerTest(t)
+		offset := -1
+		req := oapi.ListProductsRequestObject{
+			Params: oapi.ListProductsParams{Offset: &offset},
+		}
+
+		resp, err := handler.ListProducts(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.ListProducts400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 500 on generic db error", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		req := oapi.ListProductsRequestObject{}
+
+		repo.EXPECT().ListAll(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, errors.New("db error"))
+
+		resp, err := handler.ListProducts(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.ListProducts500JSONResponse{}, resp)
+	})
+}
+
+func TestServerHandler_ListProductsByName(t *testing.T) {
+	t.Run("should return 200 with products", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		product := existingProductForHandler(0)
+		req := oapi.ListProductsByNameRequestObject{
+			Params: oapi.ListProductsByNameParams{Name: "Original"},
+		}
+
+		repo.EXPECT().ListByName(gomock.Any(), "Original").
+			Return([]domain.Product{product}, nil)
+
+		resp, err := handler.ListProductsByName(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.ListProductsByName200JSONResponse{}, resp)
+
+		jsonResp := resp.(oapi.ListProductsByName200JSONResponse)
+		require.Len(t, jsonResp, 1)
+		require.Equal(t, "Original", jsonResp[0].Name)
+	})
+
+	t.Run("should return 200 with empty list when no match", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		req := oapi.ListProductsByNameRequestObject{
+			Params: oapi.ListProductsByNameParams{Name: "Nonexistent"},
+		}
+
+		repo.EXPECT().ListByName(gomock.Any(), "Nonexistent").
+			Return([]domain.Product{}, nil)
+
+		resp, err := handler.ListProductsByName(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.ListProductsByName200JSONResponse{}, resp)
+
+		jsonResp := resp.(oapi.ListProductsByName200JSONResponse)
+		require.Empty(t, jsonResp)
+	})
+
+	t.Run("should return 400 on invalid input (whitespace-only name)", func(t *testing.T) {
+		handler, _ := setupProductHandlerTest(t)
+		req := oapi.ListProductsByNameRequestObject{
+			Params: oapi.ListProductsByNameParams{Name: "   "},
+		}
+
+		resp, err := handler.ListProductsByName(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.ListProductsByName400JSONResponse{}, resp)
+	})
+
+	t.Run("should return 500 on generic db error", func(t *testing.T) {
+		handler, repo := setupProductHandlerTest(t)
+		req := oapi.ListProductsByNameRequestObject{
+			Params: oapi.ListProductsByNameParams{Name: "Original"},
+		}
+
+		repo.EXPECT().ListByName(gomock.Any(), "Original").Return(nil, errors.New("db error"))
+
+		resp, err := handler.ListProductsByName(t.Context(), req)
+		require.NoError(t, err)
+		require.IsType(t, oapi.ListProductsByName500JSONResponse{}, resp)
 	})
 }

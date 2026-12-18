@@ -30,7 +30,7 @@ services:
         entrypoint: ["/bin/sh", "-c"]
         command:
             - |
-                /migrate -path=/migrations -database "$$DATABASE_URL" up
+                /migrate -path=/migrations -database "$DATABASE_URL" up
         depends_on:
             pg-db:
                 condition: service_healthy
@@ -67,7 +67,14 @@ services:
         networks:
             - vendora-network
         healthcheck:
-            test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+            test:
+                [
+                    "CMD",
+                    "mongosh",
+                    "--quiet",
+                    "--eval",
+                    "db.adminCommand('ping').ok",
+                ]
             interval: 15s
             timeout: 5s
             retries: 3
@@ -97,7 +104,7 @@ services:
                     memory: 256m
 
     traefik:
-        image: traefik:v3.3
+        image: traefik:v3.8.3
         container_name: vendora-traefik
         restart: unless-stopped
         command:

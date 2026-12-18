@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-
 func assertUserEqual(t *testing.T, want, got domain.User) {
 	t.Helper()
 	require.Equal(t, want.ID, got.ID)
@@ -248,9 +247,9 @@ func TestUserRepo_Create(t *testing.T) {
 			wantErr: errors.New("db error"),
 		},
 		{
-			name:    "should fail when context is canceled",
-			pool:    testDB,
-			ctx:     createCanceledContext(t),
+			name: "should fail when context is canceled",
+			pool: testDB,
+			ctx:  createCanceledContext(t),
 			user: domain.User{
 				ID:           uuid.New(),
 				Name:         "Canceled Context User",
@@ -640,7 +639,7 @@ func TestUserRepo_Update(t *testing.T) {
 		{
 			name: "should fail when name is whitespace-only",
 			pool: testDB, ctx: t.Context(),
-			user: domain.User{ID: updateTargetID, Name: "   \t\n  ", UpdatedAt: &updatedAt},
+			user:    domain.User{ID: updateTargetID, Name: "   \t\n  ", UpdatedAt: &updatedAt},
 			wantErr: domain.ErrInvalidName,
 		},
 		{
@@ -664,7 +663,7 @@ func TestUserRepo_Update(t *testing.T) {
 		{
 			name: "should fail when context is canceled",
 			pool: testDB, ctx: createCanceledContext(t),
-			user: domain.User{ID: updateTargetID, Name: "Canceled", UpdatedAt: &updatedAt},
+			user:    domain.User{ID: updateTargetID, Name: "Canceled", UpdatedAt: &updatedAt},
 			wantErr: context.Canceled,
 		},
 	}
