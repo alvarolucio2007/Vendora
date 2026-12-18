@@ -9,6 +9,8 @@ tags:
       description: User management
     - name: Orders
       description: Order management
+    - name: Products
+      description: Product management
 paths:
     /auth/login:
         post:
@@ -493,6 +495,237 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
+    /products:
+        post:
+            tags:
+                - Products
+            security:
+                - BearerAuth: []
+            operationId: AddProduct
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/CreateProductRequest"
+            responses:
+                "201":
+                    description: "Product Created"
+                    content:
+                        application/json:
+                            schema: { type: string }
+                "400":
+                    description: "Bad Request"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "401":
+                    description: "Unauthorized"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "409":
+                    description: "Conflict"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "500":
+                    description: "Internal Server Error"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+
+    /products/{id}:
+        get:
+            tags:
+                - Products
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema: { type: string }
+            operationId: ReadByID
+            responses:
+                "200":
+                    description: "Success"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Product"
+                "400":
+                    description: "Bad Request"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "404":
+                    description: "Not Found"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "500":
+                    description: "Internal Server Error"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+        patch:
+            tags:
+                - Products
+            security:
+                - BearerAuth: []
+            operationId: EditProduct
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema: { type: string }
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/UpdateProductRequest"
+            responses:
+                "200":
+                    description: "Product Updated"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Product"
+                "400":
+                    description: "Bad Request"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "401":
+                    description: "Unauthorized"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "409":
+                    description: "Conflict"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "500":
+                    description: "Internal Server Error"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+        delete:
+            tags:
+                - Products
+            security:
+                - BearerAuth: []
+            operationId: DeleteProduct
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema: { type: string }
+            responses:
+                "204":
+                    description: "Deleted successfully"
+                "400":
+                    description: "Bad Request"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "401":
+                    description: "Unauthorized"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "404":
+                    description: "Not Found"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "500":
+                    description: "Server Error"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+
+    /products/list/{limit}/{offset}:
+        get:
+            tags:
+                - Products
+            parameters:
+                - name: limit
+                  in: path
+                  required: true
+                  schema: { type: integer, maximum: 100 }
+                - name: offset
+                  in: path
+                  required: true
+                  schema: { type: integer, minimum: 0 }
+            operationId: ReadAll
+            responses:
+                "200":
+                    description: "Success"
+                    content:
+                        application/json:
+                            schema:
+                                type: array
+                                items:
+                                    $ref: "#/components/schemas/Product"
+                "400":
+                    description: "Bad Request"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "500":
+                    description: "Internal Server Error"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+    /products/list/{name}:
+        get:
+            tags:
+                - Products
+            parameters:
+                - name: name
+                  in: path
+                  required: true
+                  schema: { type: string }
+            operationId: ReadByName
+            responses:
+                "200":
+                    description: "Success"
+                    content:
+                        application/json:
+                            schema:
+                                type: array
+                                items:
+                                    $ref: "#/components/schemas/Product"
+                "400":
+                    description: "Bad Request"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "500":
+                    description: "Internal Server Error"
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+
 components:
     securitySchemes:
         BearerAuth:
@@ -582,3 +815,38 @@ components:
                 user_id: { type: string }
                 status: { type: string }
                 total_cents: { type: integer, minimum: 0 }
+        Product:
+            type: object
+            required:
+                [id, name, description, price, category, stock, specs, version]
+            properties:
+                id: { type: string }
+                name: { type: string }
+                description: { type: string }
+                price_in_cents: { type: integer }
+                category: { type: string }
+                stock: { type: integer }
+                specs: { type: object, additionalProperties: true }
+                version: { type: integer }
+        CreateProductRequest:
+            type: object
+            required:
+                [name, description, price_in_cents, category, stock, specs]
+            properties:
+                name: { type: string }
+                description: { type: string }
+                price_in_cents: { type: integer }
+                category: { type: string }
+                stock: { type: integer }
+                specs: { type: object, additionalProperties: true }
+        UpdateProductRequest:
+            type: object
+            required: [version]
+            properties:
+                name: { type: string }
+                description: { type: string }
+                price_in_cents: { type: integer }
+                category: { type: string }
+                stock: { type: integer }
+                specs: { type: object, additionalProperties: true }
+                version: { type: integer }
