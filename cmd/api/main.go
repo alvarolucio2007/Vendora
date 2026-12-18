@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"os"
 	"time"
@@ -26,10 +27,28 @@ func main() {
 		log.Fatalf("%s", err.Error())
 	}
 	log.Println("db connection successful")
+	log.Println("trying to connect to mongoDB")
+	mongoURL := os.Getenv("MONGO_URL")
+	mongoDBName := os.Getenv("MONGO_DB_NAME")
+	mongoCollname := os.Getenv("MONGO_COLL_NAME")
+	mdb, err := platform.NewMongoConn(mongoURL)
+	if err != nil {
+		log.Fatalf("main: error while connecting to mongo %v", err)
+		os.Exit(1)
+	}
+	defer func() {
+
+		if err := mdb.Disconnect(context.Background()); err != nil {
+			log.Fatalf("main: error while closing mongo conn %v", err)
+		}
+	}()
+	mColl := platform.ConnToCollection(mdb, mongoDBName, mongoCollname)
+
+	log.Println("mongoDB connection successful")
 	defer func() { db.Close() }()
 	log.Println("trying to start server")
 	addr := os.Getenv("SERVER_ADDR")
-	app, err := app.New(db, symmetricKey)
+	app, err := app.New(db, mColl, symmetricKey)
 	if err != nil {
 		log.Fatalf("%s", err.Error())
 	}
