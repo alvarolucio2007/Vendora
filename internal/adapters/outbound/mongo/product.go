@@ -168,6 +168,9 @@ func (p *ProductRepo) ListAll(ctx context.Context, limit int64, offset int64) ([
 func (p *ProductRepo) ListByName(ctx context.Context, name string) ([]domain.Product, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.MongoQueryTimeout)
 	defer cancel()
+	if name == "" {
+		return []domain.Product{}, nil
+	}
 	res, err := p.coll.Finder().
 		Filter(query.RegexOptions("name", ".*"+name+".*", "i")).
 		Find(ctx)
