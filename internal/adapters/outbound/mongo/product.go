@@ -83,7 +83,6 @@ func (p *ProductRepo) Create(ctx context.Context, product domain.Product) error 
 		Stock:        int64(product.Stock),
 		Specs:        product.Specs,
 		CreatedAt:    product.CreatedAt,
-		UpdatedAt:    *product.UpdatedAt,
 		Version:      0,
 	}
 	_, err := p.coll.Creator().InsertOne(ctx, doc)
@@ -170,7 +169,7 @@ func (p *ProductRepo) ListByName(ctx context.Context, name string) ([]domain.Pro
 	ctx, cancel := context.WithTimeout(ctx, platform.MongoQueryTimeout)
 	defer cancel()
 	res, err := p.coll.Finder().
-		Filter(query.Eq("name", name)).
+		Filter(query.RegexOptions("name", ".*"+name+".*", "i")).
 		Find(ctx)
 	if err != nil {
 		return nil, err
