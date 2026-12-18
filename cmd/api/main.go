@@ -13,13 +13,11 @@ import (
 
 func main() {
 	log.Println("Starting app")
-	symmetricKey, err := app.GenerateSymmetricKey()
-	if err != nil {
-		log.Fatalf("%s", err.Error())
-	}
+
 	if err := app.LoadEnv(".env"); err != nil {
 		log.Fatalf("%s", err.Error())
 	}
+	symmetricKey := []byte(os.Getenv("PASETO_KEY"))
 	dbURL := os.Getenv("DATABASE_URL")
 	log.Println("trying to connect to DB")
 	db, err := platform.NewPostgresConn(dbURL, 20, 10, time.Minute)
@@ -43,6 +41,7 @@ func main() {
 		}
 	}()
 	mColl := platform.ConnToCollection(mdb, mongoDBName, mongoCollname)
+	platform.EnsureProductIndexes(context.Background(), mColl)
 
 	log.Println("mongoDB connection successful")
 	defer func() { db.Close() }()
