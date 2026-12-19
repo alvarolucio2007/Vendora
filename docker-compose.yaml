@@ -80,9 +80,30 @@ services:
             retries: 3
             start_period: 30s
 
+    nats:
+        image: nats:2.15.4-alpine3.25
+        container_name: vendora-nats
+        command: ["-js", "-m", "8222"]
+        ports:
+            - "4222:4222"
+            - "8222:8222"
+        volumes:
+            - nats-data:/data
+        healthcheck:
+            test:
+                [
+                    "CMD-SHELL",
+                    "wget -q --spider http://localhost:8222/healthz || exit 1",
+                ]
+            interval: 10s
+            timeout: 3s
+            retries: 5
+        restart: unless-stopped
+
 volumes:
     db-data:
     mongo-data:
+    nats-data:
 
 networks:
     vendora-network:
