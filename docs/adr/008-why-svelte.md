@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (Subject to Change)
+Denied (see ADR #12)
 
 ## Context
 
