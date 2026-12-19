@@ -15,11 +15,14 @@ import (
 	"github.com/alvarolucio2007/vendora/internal/service"
 )
 
+var pub *mocks.MockEventPublisher
+
 func setupOrderTest(t *testing.T) (*service.OrderService, *mocks.MockOrderRepository) {
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	repo := mocks.NewMockOrderRepository(ctrl)
-	return service.NewOrderService(repo), repo
+	pub = mocks.NewMockEventPublisher(ctrl)
+	return service.NewOrderService(repo, pub), repo
 }
 
 func TestOrderService_CreateOrder(t *testing.T) {
@@ -49,6 +52,7 @@ func TestOrderService_CreateOrder(t *testing.T) {
 				return nil
 			},
 		)
+		pub.EXPECT().PublishOrderCreated(gomock.Any(), gomock.AssignableToTypeOf(domain.OrderCreated{})).MaxTimes(1)
 
 		orderID, err := svc.CreateOrder(t.Context(), validPayload)
 		require.NoError(t, err)
@@ -66,6 +70,7 @@ func TestOrderService_CreateOrder(t *testing.T) {
 				return nil
 			},
 		)
+		pub.EXPECT().PublishOrderCreated(gomock.Any(), gomock.AssignableToTypeOf(domain.OrderCreated{})).MaxTimes(1)
 
 		_, err := svc.CreateOrder(t.Context(), payload)
 		require.NoError(t, err)
@@ -82,6 +87,7 @@ func TestOrderService_CreateOrder(t *testing.T) {
 				return nil
 			},
 		)
+		pub.EXPECT().PublishOrderCreated(gomock.Any(), gomock.AssignableToTypeOf(domain.OrderCreated{})).MaxTimes(1)
 
 		_, err := svc.CreateOrder(t.Context(), payload)
 		require.NoError(t, err)
@@ -115,6 +121,7 @@ func TestOrderService_CreateOrder(t *testing.T) {
 		ctx := context.WithValue(context.Background(), ctxKey("trace_id"), "12345")
 
 		repo.EXPECT().CreateOrder(ctx, gomock.Any()).Return(nil)
+		pub.EXPECT().PublishOrderCreated(gomock.Any(), gomock.AssignableToTypeOf(domain.OrderCreated{})).MaxTimes(1)
 
 		_, err := svc.CreateOrder(ctx, validPayload)
 		require.NoError(t, err)
