@@ -24,6 +24,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("%s", err.Error())
 	}
+	defer func() { db.Close() }()
 	log.Println("db connection successful")
 	log.Println("trying to connect to mongoDB")
 	mongoURL := os.Getenv("MONGO_URL")
@@ -47,10 +48,19 @@ func main() {
 	}
 
 	log.Println("mongoDB connection successful")
-	defer func() { db.Close() }()
+	log.Println("trying to connect to NATS")
+	natsURL := os.Getenv("NATS_URL")
+	nats, jetstream, err := platform.ConnectNats(context.Background(), natsURL)
+	if err != nil {
+		log.Fatalf("error while connecting to NATS: %v", err)
+	}
+	if err := platform.EnsureNatsJetStream(context.Background(), jetstream); err != nil {
+		log.Fatalf("error while ensuring NATS jetstream %v", err)
+	}
+	defer func() { nats.Close() }()
 	log.Println("trying to start server")
 	addr := os.Getenv("SERVER_ADDR")
-	app, err := app.New(db, mColl, symmetricKey)
+	app, err := app.New(db, mColl, jetstream, symmetricKey)
 	if err != nil {
 		log.Fatalf("%s", err.Error())
 	}
