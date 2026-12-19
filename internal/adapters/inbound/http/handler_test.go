@@ -31,7 +31,8 @@ func setupHandlerTest(t *testing.T) (
 	auth := mocks.NewMockAuthenticator(ctrl)
 	orderRepo := mocks.NewMockOrderRepository(ctrl)
 	userSvc := service.NewUserService(userRepo, hasher, auth)
-	orderSvc := service.NewOrderService(orderRepo)
+	natsJetStream := mocks.NewMockEventPublisher(ctrl)
+	orderSvc := service.NewOrderService(orderRepo, natsJetStream)
 	productRepo := mocks.NewMockProductRepository(ctrl)
 	productSvc := service.NewProductService(productRepo)
 	handler := api.NewServerHandler(*userSvc, *orderSvc, *productSvc, auth)
@@ -389,7 +390,8 @@ func setupOrderHandlerTest(t *testing.T) (
 	auth := mocks.NewMockAuthenticator(ctrl)
 	orderRepo := mocks.NewMockOrderRepository(ctrl)
 	userSvc := service.NewUserService(userRepo, hasher, auth)
-	orderSvc := service.NewOrderService(orderRepo)
+	pub = mocks.NewMockEventPublisher(ctrl)
+	orderSvc := service.NewOrderService(orderRepo, pub)
 	productRepo := mocks.NewMockProductRepository(ctrl)
 	productSvc := service.NewProductService(productRepo)
 	handler := api.NewServerHandler(*userSvc, *orderSvc, *productSvc, auth)
@@ -417,6 +419,7 @@ func TestServerHandler_AddOrder(t *testing.T) {
 		req := oapi.AddOrderRequestObject{Body: validBody}
 
 		repo.EXPECT().CreateOrder(gomock.Any(), gomock.AssignableToTypeOf(domain.Order{})).Return(nil)
+		pub.EXPECT().PublishOrderCreated(gomock.Any(), gomock.AssignableToTypeOf(domain.OrderCreated{})).MaxTimes(1)
 
 		resp, err := handler.AddOrder(t.Context(), req)
 		require.NoError(t, err)
@@ -465,6 +468,7 @@ func TestServerHandler_AddOrder(t *testing.T) {
 		req := oapi.AddOrderRequestObject{Body: &emptyItemsBody}
 
 		repo.EXPECT().CreateOrder(gomock.Any(), gomock.Any()).Return(nil)
+		pub.EXPECT().PublishOrderCreated(gomock.Any(), gomock.AssignableToTypeOf(domain.OrderCreated{})).MaxTimes(1)
 
 		resp, err := handler.AddOrder(t.Context(), req)
 		require.NoError(t, err)
@@ -1052,6 +1056,8 @@ func TestServerHandler_Login(t *testing.T) {
 	})
 }
 
+var pub *mocks.MockEventPublisher
+
 func setupProductHandlerTest(t *testing.T) (
 	*api.ServerHandler,
 	*mocks.MockProductRepository,
@@ -1064,7 +1070,8 @@ func setupProductHandlerTest(t *testing.T) (
 	orderRepo := mocks.NewMockOrderRepository(ctrl)
 	productRepo := mocks.NewMockProductRepository(ctrl)
 	userSvc := service.NewUserService(userRepo, hasher, auth)
-	orderSvc := service.NewOrderService(orderRepo)
+	pub = mocks.NewMockEventPublisher(ctrl)
+	orderSvc := service.NewOrderService(orderRepo, pub)
 	productSvc := service.NewProductService(productRepo)
 	handler := api.NewServerHandler(*userSvc, *orderSvc, *productSvc, auth)
 	return handler, productRepo
@@ -1112,7 +1119,6 @@ func TestServerHandler_AddProduct(t *testing.T) {
 				require.Equal(t, int64(0), p.Version)
 				return nil
 			})
-
 		resp, err := handler.AddProduct(t.Context(), req)
 		require.NoError(t, err)
 		require.IsType(t, oapi.AddProduct201JSONResponse(""), resp)
