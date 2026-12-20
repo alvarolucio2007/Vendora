@@ -36,6 +36,9 @@ func (p *Publisher) PublishOrderCreated(ctx context.Context, evt domain.OrderCre
 		"order.created",
 		data,
 		jetstream.WithMsgID("order-created-"+order.OrderID.String()))
+	if err != nil {
+		return err
+	}
 	_ = ack
 	return nil
 }
