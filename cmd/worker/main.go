@@ -28,7 +28,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("nats connect: %v", err)
 	}
-	defer nc.Drain()
+	defer func() {
+		if err := nc.Drain(); err != nil {
+			log.Fatalf("nats drain: %v", err)
+		}
+	}()
 
 	stream, err := js.Stream(ctx, platform.StreamName)
 	if err != nil {
