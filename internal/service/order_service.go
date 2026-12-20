@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"log"
 	"time"
 	"uuid"
 
@@ -15,15 +16,16 @@ import (
 // It depends on the outbound port [ports.OrderRepository] only and does not
 // know about concrete adapters, keeping it implementation-agnostic.
 type OrderService struct {
-	repo ports.OrderRepository
+	repo      ports.OrderRepository
+	publisher ports.EventPublisher
 }
 
 // NewOrderService wires the outbound port required by [OrderService].
 //
 // The repository is mandatory: passing nil yields a service that panics on
 // the first method call.
-func NewOrderService(repo ports.OrderRepository) *OrderService {
-	return &OrderService{repo: repo}
+func NewOrderService(repo ports.OrderRepository, publisher ports.EventPublisher) *OrderService {
+	return &OrderService{repo: repo, publisher: publisher}
 }
 
 // CreateOrderPayload carries the raw input for [OrderService.CreateOrder].
@@ -100,6 +102,9 @@ func (o *OrderService) CreateOrder(ctx context.Context, payload CreateOrderPaylo
 	order.Items = orderItems
 	if err := o.repo.CreateOrder(ctx, order); err != nil {
 		return uuid.Nil(), err
+	}
+	if err := o.publisher.PublishOrderCreated(ctx, domain.OrderCreated{OrderID: order.ID}); err != nil {
+		log.Printf("order %s: failed to publish order.created: %v", order.ID, err)
 	}
 	return orderID, nil
 }

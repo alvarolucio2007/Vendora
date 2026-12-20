@@ -8,8 +8,10 @@ import (
 	"github.com/alvarolucio2007/vendora/internal/adapters/outbound/paseto"
 	"github.com/alvarolucio2007/vendora/internal/adapters/outbound/postgres"
 	"github.com/chenmingyong0423/go-mongox"
+	"github.com/nats-io/nats.go/jetstream"
 
 	IMongo "github.com/alvarolucio2007/vendora/internal/adapters/outbound/mongo"
+	INats "github.com/alvarolucio2007/vendora/internal/adapters/outbound/nats"
 	"github.com/alvarolucio2007/vendora/internal/service"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -25,7 +27,7 @@ type App struct {
 // services, and HTTP handler backed by db and symmetricKey.
 //
 // It returns an error if initializing the PASETO authenticator fails.
-func New(db *pgxpool.Pool, coll *mongo.Collection, symmetricKey []byte) (*App, error) {
+func New(db *pgxpool.Pool, coll *mongo.Collection, js jetstream.JetStream, symmetricKey []byte) (*App, error) {
 	pasetoAuth, err := paseto.NewPasetoAuthenticator(symmetricKey)
 	if err != nil {
 		return nil, err
@@ -35,7 +37,8 @@ func New(db *pgxpool.Pool, coll *mongo.Collection, symmetricKey []byte) (*App, e
 	userService := service.NewUserService(userRepo, hasher, pasetoAuth)
 
 	orderRepo := postgres.NewOrderRepo(db)
-	orderService := service.NewOrderService(orderRepo)
+	orderJetStream := INats.NewPublisher(js)
+	orderService := service.NewOrderService(orderRepo, orderJetStream)
 
 	mongoxConn := mongox.NewCollection[IMongo.ProductDocument](coll)
 	productRepo := IMongo.NewProductRepo(mongoxConn)

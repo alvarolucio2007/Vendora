@@ -8,9 +8,9 @@ migrateup:
 migratedown:
 	migrate -path=$(MIGRATIONS_PATH) -database "$(DB_URL)" -verbose down
 test:
-	vxc test
+	vxc test -cover
 run:
-	go run ./...
+	air
 sqlc:
 	sqlc generate
 lint:
