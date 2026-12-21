@@ -184,27 +184,6 @@ func (o *OrderService) UpdateOrder(ctx context.Context, payload UpdateOrderPaylo
 	return nil
 }
 
-// UpdateStatusOrder changes only the status of the order identified by
-// orderID, leaving all other fields untouched.
-//
-// This is the recommended entry point for state-machine transitions
-// (pending → paid, pending → cancelled, and so on).
-//
-// Returns [domain.ErrInvalidStatus] when orderStatus does not map to a valid
-// [domain.OrderStatus].
-//
-// Returns errors from the repository if the update fails.
-func (o *OrderService) UpdateStatusOrder(ctx context.Context, orderID uuid.UUID, orderStatus string) error {
-	status, err := domain.ToStatus(orderStatus)
-	if err != nil {
-		return err
-	}
-	if err := o.repo.UpdateStatusOrder(ctx, orderID, status); err != nil {
-		return err
-	}
-	return nil
-}
-
 // DeleteOrder removes the order identified by orderID, together with its
 // items (subject to the repository's cascade behavior).
 //
@@ -219,4 +198,21 @@ func (o *OrderService) DeleteOrder(ctx context.Context, orderID uuid.UUID) error
 		return err
 	}
 	return nil
+}
+
+func (o *OrderService) TransitionOrderStatus(ctx context.Context, orderID uuid.UUID, from, to domain.OrderStatus) (bool, error) {
+	if orderID == uuid.Nil() {
+		return false, domain.ErrInvalidOrderID
+	}
+	if from == to {
+		return false, domain.ErrInvalidTransition
+	}
+	if !from.CanTransitionTo(to) {
+		return false, domain.ErrInvalidTransition
+	}
+	ok, err := o.repo.TransitionOrderStatus(ctx, orderID, from, to, time.Now().UTC())
+	if err != nil {
+		return false, err
+	}
+	return ok, nil
 }
