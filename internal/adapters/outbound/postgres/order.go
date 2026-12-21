@@ -245,23 +245,32 @@ func (o *OrderRepo) UpdateOrder(ctx context.Context, order domain.Order) error {
 	return nil
 }
 
-// UpdateStatusOrder implements [ports.OrderRepository].
+// TransitionOrderStatus implements [ports.OrderRepository].
 //
-// UpdateStatusOrder updates only the status column of the order identified by
-// orderID. Other columns, including updated_at, are left untouched.
+// TransitionOrderStatus atomically transitions the order identified by
+// orderID from [domain.OrderStatus] from to [domain.OrderStatus] to in
+// PostgreSQL, recording updatedAt. The operation is bounded by
+// [platform.PostgresQueryTimeout].
 //
-// Does not report an error if no order matches orderID because the query does
-// not check the number of affected rows.
+// Returns true, nil if a row was updated.
+// Returns false, nil if no row matched the expected orderID and from state.
 // Returns translated domain errors for recognized constraint violations and
 // other database errors if the query fails.
-func (o *OrderRepo) UpdateStatusOrder(ctx context.Context, orderID uuid.UUID, orderStatus domain.OrderStatus) error {
+func (o *OrderRepo) TransitionOrderStatus(ctx context.Context, orderID uuid.UUID, from domain.OrderStatus, to domain.OrderStatus, updatedAt time.Time) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
-	if err := o.queries.UpdateStatusOrder(ctx, postgresdb.UpdateStatusOrderParams{
-		ID:     orderID,
-		Status: orderStatus.String(),
-	}); err != nil {
-		return translateOrderError(err)
+	t := &updatedAt
+	rows, err := o.queries.TransitionOrderStatus(ctx, postgresdb.TransitionOrderStatusParams{
+		Status:    to.String(),
+		UpdatedAt: &t,
+		ID:        orderID,
+		Status_2:  from.String(),
+	})
+	if err != nil {
+		return false, translateOrderError(err)
 	}
-	return nil
+	if rows == 0 {
+		return false, nil
+	}
+	return true, nil
 }
