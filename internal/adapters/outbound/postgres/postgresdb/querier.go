@@ -19,11 +19,17 @@ type Querier interface {
 	GetOrderByID(ctx context.Context, id uuid.UUID) (Order, error)
 	GetOrderItemsByOrderID(ctx context.Context, orderID uuid.UUID) ([]OrderItem, error)
 	GetOrdersByUserID(ctx context.Context, userID uuid.UUID) ([]Order, error)
+	GetPaymentByIdempotencyKey(ctx context.Context, idempotencyKey uuid.UUID) (PaymentAttempt, error)
+	GetPaymentByOrderID(ctx context.Context, orderID uuid.UUID) (PaymentAttempt, error)
 	GetUserByEmail(ctx context.Context, lower string) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
+	MarkFailed(ctx context.Context, arg MarkFailedParams) (int64, error)
+	MarkSucceeded(ctx context.Context, arg MarkSucceededParams) (int64, error)
+	TransitionOrderStatus(ctx context.Context, arg TransitionOrderStatusParams) (int64, error)
 	UpdateOrder(ctx context.Context, arg UpdateOrderParams) error
 	UpdateStatusOrder(ctx context.Context, arg UpdateStatusOrderParams) error
 	UpdateUser(ctx context.Context, arg UpdateUserParams) error
+	UpsertPending(ctx context.Context, arg UpsertPendingParams) (PaymentAttempt, error)
 }
 
 var _ Querier = (*Queries)(nil)

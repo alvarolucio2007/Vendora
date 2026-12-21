@@ -30,6 +30,18 @@ type OrderItem struct {
 	CreatedAt      pgtype.Timestamptz
 }
 
+type PaymentAttempt struct {
+	ID              uuid.UUID
+	OrderID         uuid.UUID
+	IdempotencyKey  uuid.UUID
+	AmountCents     int64
+	Status          string
+	GatewayChargeID pgtype.Text
+	FailureReason   pgtype.Text
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+}
+
 type User struct {
 	ID           uuid.UUID
 	Name         string
