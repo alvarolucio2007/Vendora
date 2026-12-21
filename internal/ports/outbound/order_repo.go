@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"time"
 	"uuid"
 
 	"github.com/alvarolucio2007/vendora/internal/domain"
@@ -72,18 +73,6 @@ type OrderRepository interface {
 	// if the context is done.
 	UpdateOrder(ctx context.Context, order domain.Order) error
 
-	// UpdateStatusOrder changes only the status of the order identified by
-	// orderID. All other fields are left untouched.
-	//
-	// This is the recommended entry point for state transitions such as
-	// pending → paid or pending → cancelled; it does not reload or rewrite
-	// unrelated fields.
-	//
-	// Returns an error if the status is not a valid [domain.OrderStatus], if a
-	// domain constraint is violated, or if the context is done. Whether a
-	// missing order is reported as an error is adapter-specific.
-	UpdateStatusOrder(ctx context.Context, orderID uuid.UUID, orderStatus domain.OrderStatus) error
-
 	// DeleteOrder removes the order identified by orderID.
 	//
 	// Deleting an order that does not exist is not an error: the operation is
@@ -96,4 +85,18 @@ type OrderRepository interface {
 	// Returns an error if the delete is refused (e.g. because of a referential
 	// constraint) or if the context is done.
 	DeleteOrder(ctx context.Context, orderID uuid.UUID) error
+
+	// TransitionOrderStatus atomically transitions an order's status from from to
+	// to when the current persisted state matches, recording updatedAt.
+	//
+	// Implementations should perform a conditional update (such as a compare-and-swap
+	// or row-locked write) so concurrent workers cannot race on the same order.
+	//
+	// Returns true, nil if the transition was applied.
+	// Returns false, nil if no row matched the expected orderID and from state,
+	// without modifying the persisted record.
+	//
+	// Returns an error if ctx is cancelled or expires, or if the underlying
+	// storage operation fails.
+	TransitionOrderStatus(ctx context.Context, orderID uuid.UUID, from, to domain.OrderStatus, updatedAt time.Time) (bool, error)
 }
