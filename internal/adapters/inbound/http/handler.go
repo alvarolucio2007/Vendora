@@ -222,14 +222,25 @@ func (s *ServerHandler) AddOrder(ctx context.Context, request oapi.AddOrderReque
 		if err != nil {
 			return oapi.AddOrder400JSONResponse{Error: err.Error()}, nil
 		}
-		orderItem := service.CreateOrderItemPayload{ProductID: productIdUUID, ProductName: item.ProductName, SKU: item.Sku, Quantity: int32(item.Quantity), UnitPriceCents: int64(item.UnitPriceCents)}
+		orderItem := service.CreateOrderItemPayload{
+			ProductID:      productIdUUID,
+			ProductName:    item.ProductName,
+			SKU:            item.Sku,
+			Quantity:       int32(item.Quantity),
+			UnitPriceCents: int64(item.UnitPriceCents),
+		}
 		orderItems = append(orderItems, orderItem)
 	}
 	userID, err := uuid.Parse(request.Body.UserId)
 	if err != nil {
 		return oapi.AddOrder400JSONResponse{Error: err.Error()}, nil
 	}
-	payload := service.CreateOrderPayload{UserID: userID, Status: request.Body.Status, TotalCents: int64(request.Body.TotalCents), Items: orderItems}
+	payload := service.CreateOrderPayload{
+		UserID:     userID,
+		Status:     request.Body.Status,
+		TotalCents: int64(request.Body.TotalCents),
+		Items:      orderItems,
+	}
 	id, err := s.orderService.CreateOrder(ctx, payload)
 	if err != nil {
 		if errors.Is(err, domain.ErrInvalidInput) {

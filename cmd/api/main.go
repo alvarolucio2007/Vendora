@@ -36,7 +36,6 @@ func main() {
 		os.Exit(1)
 	}
 	defer func() {
-
 		if err := mdb.Disconnect(context.Background()); err != nil {
 			log.Fatalf("main: error while closing mongo conn %v", err)
 		}

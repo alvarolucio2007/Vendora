@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -550,95 +551,6 @@ func TestOrderRepo_UpdateOrder(t *testing.T) {
 	}
 }
 
-func TestOrderRepo_UpdateStatusOrder(t *testing.T) {
-	now := time.Now().UTC().Truncate(time.Microsecond)
-	cleanupOrdersAndUsers(t, testDB)
-
-	user := seedOrderUser(t, testDB)
-	order1 := newTestOrder(user.ID, domain.StatusPending, 1000, now)
-	order2 := newTestOrder(user.ID, domain.StatusPending, 2000, now)
-	order3 := newTestOrder(user.ID, domain.StatusPending, 3000, now)
-	createOrderTest(t, testDB, order1)
-	createOrderTest(t, testDB, order2)
-	createOrderTest(t, testDB, order3)
-
-	tests := []struct {
-		name    string
-		orderID uuid.UUID
-		status  domain.OrderStatus
-		wantErr error
-		verify  func(t *testing.T, id uuid.UUID, want domain.OrderStatus)
-	}{
-		{
-			name:    "should update status to paid",
-			orderID: order1.ID,
-			status:  domain.StatusPaid,
-			verify: func(t *testing.T, id uuid.UUID, want domain.OrderStatus) {
-				got, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), id)
-				require.NoError(t, err)
-				require.Equal(t, want, got.Status)
-			},
-		},
-		{
-			name:    "should update status to cancelled",
-			orderID: order2.ID,
-			status:  domain.StatusCancelled,
-			verify: func(t *testing.T, id uuid.UUID, want domain.OrderStatus) {
-				got, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), id)
-				require.NoError(t, err)
-				require.Equal(t, want, got.Status)
-			},
-		},
-		{
-			name:    "should update status to failed",
-			orderID: order3.ID,
-			status:  domain.StatusFailed,
-			verify: func(t *testing.T, id uuid.UUID, want domain.OrderStatus) {
-				got, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), id)
-				require.NoError(t, err)
-				require.Equal(t, want, got.Status)
-			},
-		},
-		{
-			name:    "should not fail on non-existent order",
-			orderID: uuid.New(),
-			status:  domain.StatusPaid,
-			verify: func(t *testing.T, id uuid.UUID, _ domain.OrderStatus) {
-				_, err := postgres.NewOrderRepo(testDB).GetOrderByID(t.Context(), id)
-				require.ErrorIs(t, err, domain.ErrOrderNotFound)
-			},
-		},
-		{
-			name:    "should fail when context is canceled",
-			orderID: order1.ID,
-			status:  domain.StatusCancelled,
-			wantErr: context.Canceled,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ctx := t.Context()
-			if errors.Is(tt.wantErr, context.Canceled) {
-				ctx = createCanceledContext(t)
-			}
-
-			r := postgres.NewOrderRepo(testDB)
-			gotErr := r.UpdateStatusOrder(ctx, tt.orderID, tt.status)
-
-			if tt.wantErr != nil {
-				require.ErrorIs(t, gotErr, tt.wantErr)
-				return
-			}
-
-			require.NoError(t, gotErr)
-			if tt.verify != nil {
-				tt.verify(t, tt.orderID, tt.status)
-			}
-		})
-	}
-}
-
 func TestOrderRepo_DeleteOrder(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	cleanupOrdersAndUsers(t, testDB)
@@ -702,4 +614,220 @@ func TestOrderRepo_DeleteOrder(t *testing.T) {
 			}
 		})
 	}
+}
+func TestOrderRepo_TransitionOrderStatus(t *testing.T) {
+	cleanupOrdersAndUsers(t, testDB)
+
+	user := seedOrderUser(t, testDB)
+	repo := postgres.NewOrderRepo(testDB)
+
+	t.Run("should transition pending to paid", func(t *testing.T) {
+		order := newTestOrder(user.ID, domain.StatusPending, 1000, time.Now().UTC())
+		createOrderTest(t, testDB, order)
+
+		updatedAt := time.Now().UTC().Truncate(time.Microsecond)
+		ok, err := repo.TransitionOrderStatus(t.Context(), order.ID, domain.StatusPending, domain.StatusPaid, updatedAt)
+		require.NoError(t, err)
+		require.True(t, ok)
+
+		got, err := repo.GetOrderByID(t.Context(), order.ID)
+		require.NoError(t, err)
+		require.Equal(t, domain.StatusPaid, got.Status)
+		require.NotNil(t, got.UpdatedAt)
+		require.True(t, got.UpdatedAt.Equal(updatedAt))
+	})
+
+	t.Run("should transition pending to cancelled", func(t *testing.T) {
+		order := newTestOrder(user.ID, domain.StatusPending, 1000, time.Now().UTC())
+		createOrderTest(t, testDB, order)
+
+		ok, err := repo.TransitionOrderStatus(t.Context(), order.ID, domain.StatusPending, domain.StatusCancelled, time.Now().UTC())
+		require.NoError(t, err)
+		require.True(t, ok)
+
+		got, err := repo.GetOrderByID(t.Context(), order.ID)
+		require.NoError(t, err)
+		require.Equal(t, domain.StatusCancelled, got.Status)
+	})
+
+	t.Run("should transition pending to failed", func(t *testing.T) {
+		order := newTestOrder(user.ID, domain.StatusPending, 1000, time.Now().UTC())
+		createOrderTest(t, testDB, order)
+
+		ok, err := repo.TransitionOrderStatus(t.Context(), order.ID, domain.StatusPending, domain.StatusFailed, time.Now().UTC())
+		require.NoError(t, err)
+		require.True(t, ok)
+
+		got, err := repo.GetOrderByID(t.Context(), order.ID)
+		require.NoError(t, err)
+		require.Equal(t, domain.StatusFailed, got.Status)
+	})
+
+	t.Run("should transition paid to cancelled", func(t *testing.T) {
+		order := newTestOrder(user.ID, domain.StatusPaid, 1000, time.Now().UTC())
+		createOrderTest(t, testDB, order)
+
+		ok, err := repo.TransitionOrderStatus(t.Context(), order.ID, domain.StatusPaid, domain.StatusCancelled, time.Now().UTC())
+		require.NoError(t, err)
+		require.True(t, ok)
+
+		got, err := repo.GetOrderByID(t.Context(), order.ID)
+		require.NoError(t, err)
+		require.Equal(t, domain.StatusCancelled, got.Status)
+	})
+
+	t.Run("should return false when from does not match current status", func(t *testing.T) {
+		order := newTestOrder(user.ID, domain.StatusPaid, 1000, time.Now().UTC())
+		createOrderTest(t, testDB, order)
+
+		ok, err := repo.TransitionOrderStatus(t.Context(), order.ID, domain.StatusPending, domain.StatusCancelled, time.Now().UTC())
+		require.NoError(t, err)
+		require.False(t, ok)
+
+		got, err := repo.GetOrderByID(t.Context(), order.ID)
+		require.NoError(t, err)
+		require.Equal(t, domain.StatusPaid, got.Status, "status must not change when from mismatches")
+	})
+
+	t.Run("should not modify updated_at when from does not match", func(t *testing.T) {
+		order := newTestOrder(user.ID, domain.StatusPaid, 1000, time.Now().UTC())
+		createOrderTest(t, testDB, order)
+
+		before, err := repo.GetOrderByID(t.Context(), order.ID)
+		require.NoError(t, err)
+
+		futureUpdatedAt := time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond)
+		ok, err := repo.TransitionOrderStatus(t.Context(), order.ID, domain.StatusPending, domain.StatusCancelled, futureUpdatedAt)
+		require.NoError(t, err)
+		require.False(t, ok)
+
+		after, err := repo.GetOrderByID(t.Context(), order.ID)
+		require.NoError(t, err)
+		if before.UpdatedAt == nil {
+			require.Nil(t, after.UpdatedAt)
+		} else {
+			require.NotNil(t, after.UpdatedAt)
+			require.True(t, before.UpdatedAt.Equal(*after.UpdatedAt), "updated_at must not change on failed transition")
+		}
+	})
+
+	t.Run("should return false for non-existent order", func(t *testing.T) {
+		ok, err := repo.TransitionOrderStatus(t.Context(), uuid.New(), domain.StatusPending, domain.StatusPaid, time.Now().UTC())
+		require.NoError(t, err)
+		require.False(t, ok)
+	})
+
+	t.Run("should return false for uuid.Nil order ID", func(t *testing.T) {
+		ok, err := repo.TransitionOrderStatus(t.Context(), uuid.Nil(), domain.StatusPending, domain.StatusPaid, time.Now().UTC())
+		require.NoError(t, err)
+		require.False(t, ok)
+	})
+
+	t.Run("should fail with canceled context and not change state", func(t *testing.T) {
+		order := newTestOrder(user.ID, domain.StatusPending, 1000, time.Now().UTC())
+		createOrderTest(t, testDB, order)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		_, err := repo.TransitionOrderStatus(ctx, order.ID, domain.StatusPending, domain.StatusPaid, time.Now().UTC())
+		require.ErrorIs(t, err, context.Canceled)
+
+		got, err := repo.GetOrderByID(t.Context(), order.ID)
+		require.NoError(t, err)
+		require.Equal(t, domain.StatusPending, got.Status, "canceled transition must not modify the order")
+	})
+
+	t.Run("should preserve immutable fields", func(t *testing.T) {
+		createdAt := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+		order := newTestOrder(user.ID, domain.StatusPending, 5000, createdAt)
+		createOrderTest(t, testDB, order)
+
+		before, err := repo.GetOrderByID(t.Context(), order.ID)
+		require.NoError(t, err)
+
+		ok, err := repo.TransitionOrderStatus(t.Context(), order.ID, domain.StatusPending, domain.StatusPaid, time.Now().UTC())
+		require.NoError(t, err)
+		require.True(t, ok)
+
+		after, err := repo.GetOrderByID(t.Context(), order.ID)
+		require.NoError(t, err)
+		require.Equal(t, before.ID, after.ID)
+		require.Equal(t, before.UserID, after.UserID)
+		require.Equal(t, before.TotalCents, after.TotalCents)
+		require.True(t, before.CreatedAt.Equal(after.CreatedAt), "created_at must remain immutable")
+		require.Len(t, after.Items, len(before.Items), "items must not be touched by a status transition")
+	})
+
+	t.Run("retry: second transition with same from returns false", func(t *testing.T) {
+		order := newTestOrder(user.ID, domain.StatusPending, 1000, time.Now().UTC())
+		createOrderTest(t, testDB, order)
+
+		first, err := repo.TransitionOrderStatus(t.Context(), order.ID, domain.StatusPending, domain.StatusPaid, time.Now().UTC())
+		require.NoError(t, err)
+		require.True(t, first)
+
+		second, err := repo.TransitionOrderStatus(t.Context(), order.ID, domain.StatusPending, domain.StatusPaid, time.Now().UTC())
+		require.NoError(t, err)
+		require.False(t, second, "idempotent retry: from=pending no longer matches after first transition")
+
+		got, err := repo.GetOrderByID(t.Context(), order.ID)
+		require.NoError(t, err)
+		require.Equal(t, domain.StatusPaid, got.Status)
+	})
+
+	t.Run("same-status transition documents SQL behavior", func(t *testing.T) {
+		order := newTestOrder(user.ID, domain.StatusPending, 1000, time.Now().UTC())
+		createOrderTest(t, testDB, order)
+
+		ok, err := repo.TransitionOrderStatus(t.Context(), order.ID, domain.StatusPending, domain.StatusPending, time.Now().UTC())
+		require.NoError(t, err)
+		t.Logf("pending -> pending: ok=%v (SQL decides: WHERE id AND status='pending' matches, SET status='pending' is no-op)", ok)
+
+		got, err := repo.GetOrderByID(t.Context(), order.ID)
+		require.NoError(t, err)
+		require.Equal(t, domain.StatusPending, got.Status)
+	})
+
+	t.Run("concurrent transitions from same state: exactly one wins", func(t *testing.T) {
+		order := newTestOrder(user.ID, domain.StatusPending, 1000, time.Now().UTC())
+		createOrderTest(t, testDB, order)
+
+		var wg sync.WaitGroup
+		results := make([]bool, 2)
+		errs := make([]error, 2)
+
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			results[0], errs[0] = repo.TransitionOrderStatus(
+				t.Context(), order.ID,
+				domain.StatusPending, domain.StatusPaid, time.Now().UTC(),
+			)
+		}()
+		go func() {
+			defer wg.Done()
+			results[1], errs[1] = repo.TransitionOrderStatus(
+				t.Context(), order.ID,
+				domain.StatusPending, domain.StatusCancelled, time.Now().UTC(),
+			)
+		}()
+		wg.Wait()
+
+		require.NoError(t, errs[0])
+		require.NoError(t, errs[1])
+
+		winners := 0
+		if results[0] {
+			winners++
+		}
+		if results[1] {
+			winners++
+		}
+		require.Equal(t, 1, winners, "exactly one goroutine must win the CAS; both succeeded means the SQL lacks the from-guard")
+
+		got, err := repo.GetOrderByID(t.Context(), order.ID)
+		require.NoError(t, err)
+		require.NotEqual(t, domain.StatusPending, got.Status, "status must have moved away from pending")
+	})
 }

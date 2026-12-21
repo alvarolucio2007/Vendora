@@ -101,6 +101,32 @@ func (q *Queries) GetOrdersByUserID(ctx context.Context, userID uuid.UUID) ([]Or
 	return items, nil
 }
 
+const transitionOrderStatus = `-- name: TransitionOrderStatus :execrows
+UPDATE orders
+SET status = $1, updated_at = $2
+WHERE id = $3 AND status = $4
+`
+
+type TransitionOrderStatusParams struct {
+	Status    string
+	UpdatedAt **time.Time
+	ID        uuid.UUID
+	Status_2  string
+}
+
+func (q *Queries) TransitionOrderStatus(ctx context.Context, arg TransitionOrderStatusParams) (int64, error) {
+	result, err := q.db.Exec(ctx, transitionOrderStatus,
+		arg.Status,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.Status_2,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateOrder = `-- name: UpdateOrder :exec
 UPDATE orders
 SET

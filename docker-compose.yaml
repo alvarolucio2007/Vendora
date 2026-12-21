@@ -66,6 +66,7 @@ services:
             - mongo-data:/data/db:z
         networks:
             - vendora-network
+        command: mongod --quiet --logpath /dev/null
         healthcheck:
             test:
                 [
