@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"uuid"
 
 	"github.com/alvarolucio2007/vendora/internal/domain"
@@ -13,19 +14,32 @@ import (
 
 var _ ports.EventPublisher = (*Publisher)(nil)
 
+// Publisher is the outbound NATS JetStream adapter implementing
+// [ports.EventPublisher].
 type Publisher struct {
 	js jetstream.JetStream
 }
 
+// NewPublisher constructs a [Publisher] backed by the given JetStream
+// context.
 func NewPublisher(js jetstream.JetStream) *Publisher {
 	return &Publisher{js: js}
 }
 
+// OrderCreated is the JSON wire payload published on the "order.created"
+// JetStream subject.
 type OrderCreated struct {
 	OrderID uuid.UUID `json:"order_id"`
 }
 
 // PublishOrderCreated implements [ports.EventPublisher].
+//
+// PublishOrderCreated serializes evt as [OrderCreated] and publishes it to the
+// "order.created" subject with a deduplication message ID derived from the
+// order ID.
+//
+// Returns a wrapped marshaling error if JSON encoding fails, or any error
+// returned by [jetstream.JetStream.Publish].
 func (p *Publisher) PublishOrderCreated(ctx context.Context, evt domain.OrderCreated) error {
 	order := OrderCreated(evt)
 	data, err := json.Marshal(order)
@@ -36,6 +50,70 @@ func (p *Publisher) PublishOrderCreated(ctx context.Context, evt domain.OrderCre
 		"order.created",
 		data,
 		jetstream.WithMsgID("order-created-"+order.OrderID.String()))
+	if err != nil {
+		return err
+	}
+	log.Printf("nats: published order.created stream=%s seq=%d dup=%v", ack.Stream, ack.Sequence, ack.Duplicate)
+	return nil
+}
+
+// PaymentFailed is the JSON wire payload published on the "payment.failed"
+// JetStream subject.
+type PaymentFailed struct {
+	OrderID uuid.UUID `json:"order_id"`
+	Reason  string    `json:"reason"`
+}
+
+// PublishPaymentFailed implements [ports.EventPublisher].
+//
+// PublishPaymentFailed serializes evt as [PaymentFailed] and publishes it to the
+// "payment.failed" subject with a deduplication message ID derived from the
+// order ID.
+//
+// Returns a wrapped marshaling error if JSON encoding fails, or any error
+// returned by [jetstream.JetStream.Publish].
+func (p *Publisher) PublishPaymentFailed(ctx context.Context, evt domain.PaymentFailed) error {
+	failPay := PaymentFailed(evt)
+	data, err := json.Marshal(failPay)
+	if err != nil {
+		return fmt.Errorf("nats: marshal payment failed: %w", err)
+	}
+	ack, err := p.js.Publish(ctx,
+		"payment.failed",
+		data,
+		jetstream.WithMsgID("payment-failed-"+failPay.OrderID.String()))
+	if err != nil {
+		return err
+	}
+	_ = ack
+	return nil
+}
+
+// PaymentSucceeded is the JSON wire payload published on the
+// "payment.succeeded" JetStream subject.
+type PaymentSucceeded struct {
+	OrderID  uuid.UUID `json:"order_id"`
+	ChargeID string    `json:"charge_id"`
+}
+
+// PublishPaymentSucceeded implements [ports.EventPublisher].
+//
+// PublishPaymentSucceeded serializes evt as [PaymentSucceeded] and publishes it
+// to the "payment.succeeded" subject with a deduplication message ID derived
+// from the order ID.
+//
+// Returns a wrapped marshaling error if JSON encoding fails, or any error
+// returned by [jetstream.JetStream.Publish].
+func (p *Publisher) PublishPaymentSucceeded(ctx context.Context, evt domain.PaymentSucceeded) error {
+	successPay := PaymentSucceeded(evt)
+	data, err := json.Marshal(successPay)
+	if err != nil {
+		return fmt.Errorf("nats: marshal payment succeeded: %w", err)
+	}
+	ack, err := p.js.Publish(ctx,
+		"payment.succeeded",
+		data,
+		jetstream.WithMsgID("payment-succeeded-"+successPay.OrderID.String()))
 	if err != nil {
 		return err
 	}

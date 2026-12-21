@@ -1,23 +1,41 @@
-// cmd/worker/main.go
 package main
 
 import (
 	"context"
-	"encoding/json"
 	"log"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
-	internalnats "github.com/alvarolucio2007/vendora/internal/adapters/outbound/nats"
+	inNats "github.com/alvarolucio2007/vendora/internal/adapters/inbound/nats"
+	"github.com/alvarolucio2007/vendora/internal/adapters/outbound/nats"
+	"github.com/alvarolucio2007/vendora/internal/adapters/outbound/payment"
+	"github.com/alvarolucio2007/vendora/internal/adapters/outbound/postgres"
+	"github.com/alvarolucio2007/vendora/internal/app"
 	"github.com/alvarolucio2007/vendora/internal/platform"
+	"github.com/alvarolucio2007/vendora/internal/service"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	if err := app.LoadEnv("./../../.env"); err != nil {
+		log.Fatalf("%s", err.Error())
+	}
+	// --- Postgres ---
+	pgURL := os.Getenv("DATABASE_URL")
+	if pgURL == "" {
+		log.Fatal("DATABASE_URL is required")
+	}
+
+	pool, err := platform.NewPostgresConn(pgURL, 20, 10, time.Minute)
+	if err != nil {
+		log.Fatalf("postgres connect: %v", err)
+	}
+	defer pool.Close()
 
 	natsURL := os.Getenv("NATS_URL")
 	if natsURL == "" {
@@ -30,9 +48,17 @@ func main() {
 	}
 	defer func() {
 		if err := nc.Drain(); err != nil {
-			log.Fatalf("nats drain: %v", err)
+			log.Printf("nats drain: %v", err)
 		}
 	}()
+
+	orderRepo := postgres.NewOrderRepo(pool)
+	paymentRepo := postgres.NewPaymentRepo(pool)
+	gateway := payment.NewFakeGateway()
+
+	publisher := nats.NewPublisher(js)
+	paymentSvc := service.NewPaymentService(orderRepo, paymentRepo, gateway, publisher)
+	handler := inNats.NewPaymentHandler(paymentSvc, ctx)
 
 	stream, err := js.Stream(ctx, platform.StreamName)
 	if err != nil {
@@ -50,24 +76,13 @@ func main() {
 		log.Fatalf("nats consumer: %v", err)
 	}
 
-	cc, err := consumer.Consume(func(msg jetstream.Msg) {
-		var evt internalnats.OrderCreated
-		if err := json.Unmarshal(msg.Data(), &evt); err != nil {
-			log.Printf("worker: invalid payload on %s: %v", msg.Subject(), err)
-			_ = msg.Term() // poison pill: não retenta
-			return
-		}
-
-		// Hoje: só loga. Amanhã: payment service entra aqui.
-		log.Printf("worker: order.created order_id=%s subject=%s", evt.OrderID, msg.Subject())
-		_ = msg.Ack()
-	})
+	cc, err := consumer.Consume(handler.Handle)
 	if err != nil {
 		log.Fatalf("nats consume: %v", err)
 	}
 	defer cc.Stop()
 
-	log.Println("worker running...")
+	log.Println("payment-worker running...")
 	<-ctx.Done()
-	log.Println("worker shutting down...")
+	log.Println("payment-worker shutting down...")
 }
