@@ -394,46 +394,6 @@ func TestOrderService_UpdateOrder(t *testing.T) {
 	})
 }
 
-func TestOrderService_UpdateStatusOrder(t *testing.T) {
-	orderID := uuid.New()
-
-	t.Run("should update status successfully", func(t *testing.T) {
-		svc, repo := setupOrderTest(t)
-
-		repo.EXPECT().UpdateStatusOrder(gomock.Any(), orderID, domain.StatusCancelled).Return(nil)
-
-		err := svc.UpdateStatusOrder(t.Context(), orderID, "cancelled")
-		require.NoError(t, err)
-	})
-
-	t.Run("should abort on empty status string", func(t *testing.T) {
-		svc, repo := setupOrderTest(t)
-
-		repo.EXPECT().UpdateStatusOrder(gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
-
-		err := svc.UpdateStatusOrder(t.Context(), orderID, "")
-		require.ErrorIs(t, err, domain.ErrInvalidStatus)
-	})
-
-	t.Run("should abort on invalid status string", func(t *testing.T) {
-		svc, repo := setupOrderTest(t)
-
-		repo.EXPECT().UpdateStatusOrder(gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
-
-		err := svc.UpdateStatusOrder(t.Context(), orderID, "invalid")
-		require.ErrorIs(t, err, domain.ErrInvalidStatus)
-	})
-
-	t.Run("should propagate repo error", func(t *testing.T) {
-		svc, repo := setupOrderTest(t)
-
-		repo.EXPECT().UpdateStatusOrder(gomock.Any(), orderID, domain.StatusPaid).Return(domain.ErrNotFound)
-
-		err := svc.UpdateStatusOrder(t.Context(), orderID, "paid")
-		require.ErrorIs(t, err, domain.ErrNotFound)
-	})
-}
-
 func TestOrderService_DeleteOrder(t *testing.T) {
 	orderID := uuid.New()
 
@@ -453,5 +413,219 @@ func TestOrderService_DeleteOrder(t *testing.T) {
 
 		err := svc.DeleteOrder(t.Context(), orderID)
 		require.ErrorContains(t, err, "fk constraint")
+	})
+}
+func TestOrderService_TransitionOrderStatus(t *testing.T) {
+	orderID := uuid.New()
+
+	t.Run("should pass valid transitions to repo", func(t *testing.T) {
+		cases := []struct {
+			name     string
+			from, to domain.OrderStatus
+		}{
+			{"pending -> processing", domain.StatusPending, domain.StatusProcessing},
+			{"pending -> cancelled", domain.StatusPending, domain.StatusCancelled},
+			{"processing -> paid", domain.StatusProcessing, domain.StatusPaid},
+			{"processing -> failed", domain.StatusProcessing, domain.StatusFailed},
+			{"processing -> cancelled", domain.StatusProcessing, domain.StatusCancelled},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				svc, repo := setupOrderTest(t)
+
+				repo.EXPECT().TransitionOrderStatus(
+					gomock.Any(), orderID, tc.from, tc.to, gomock.Any(),
+				).Return(true, nil)
+
+				ok, err := svc.TransitionOrderStatus(t.Context(), orderID, tc.from, tc.to)
+				require.NoError(t, err)
+				require.True(t, ok)
+			})
+		}
+	})
+
+	t.Run("should reject uuid.Nil order id before hitting repo", func(t *testing.T) {
+		svc, repo := setupOrderTest(t)
+
+		repo.EXPECT().TransitionOrderStatus(
+			gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+		).Times(0)
+
+		ok, err := svc.TransitionOrderStatus(t.Context(), uuid.Nil(), domain.StatusPending, domain.StatusProcessing)
+		require.ErrorIs(t, err, domain.ErrInvalidOrderID)
+		require.False(t, ok)
+	})
+
+	t.Run("should reject from == to with ErrInvalidTransition", func(t *testing.T) {
+		statuses := []domain.OrderStatus{
+			domain.StatusPending,
+			domain.StatusProcessing,
+			domain.StatusPaid,
+			domain.StatusFailed,
+			domain.StatusCancelled,
+		}
+
+		for _, s := range statuses {
+			t.Run(s.String(), func(t *testing.T) {
+				svc, repo := setupOrderTest(t)
+
+				repo.EXPECT().TransitionOrderStatus(
+					gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+				).Times(0)
+
+				ok, err := svc.TransitionOrderStatus(t.Context(), orderID, s, s)
+				require.ErrorIs(t, err, domain.ErrInvalidTransition)
+				require.False(t, ok)
+			})
+		}
+	})
+
+	t.Run("should reject invalid transitions per state machine", func(t *testing.T) {
+		invalid := []struct {
+			name     string
+			from, to domain.OrderStatus
+		}{
+			{"pending -> paid", domain.StatusPending, domain.StatusPaid},
+			{"pending -> failed", domain.StatusPending, domain.StatusFailed},
+			{"paid -> pending", domain.StatusPaid, domain.StatusPending},
+			{"paid -> processing", domain.StatusPaid, domain.StatusProcessing},
+			{"paid -> failed", domain.StatusPaid, domain.StatusFailed},
+			{"paid -> cancelled", domain.StatusPaid, domain.StatusCancelled},
+			{"failed -> pending", domain.StatusFailed, domain.StatusPending},
+			{"failed -> paid", domain.StatusFailed, domain.StatusPaid},
+			{"failed -> processing", domain.StatusFailed, domain.StatusProcessing},
+			{"failed -> cancelled", domain.StatusFailed, domain.StatusCancelled},
+			{"cancelled -> pending", domain.StatusCancelled, domain.StatusPending},
+			{"cancelled -> paid", domain.StatusCancelled, domain.StatusPaid},
+			{"cancelled -> processing", domain.StatusCancelled, domain.StatusProcessing},
+			{"cancelled -> failed", domain.StatusCancelled, domain.StatusFailed},
+		}
+
+		for _, tc := range invalid {
+			t.Run(tc.name, func(t *testing.T) {
+				svc, repo := setupOrderTest(t)
+
+				repo.EXPECT().TransitionOrderStatus(
+					gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+				).Times(0)
+
+				ok, err := svc.TransitionOrderStatus(t.Context(), orderID, tc.from, tc.to)
+				require.ErrorIs(t, err, domain.ErrInvalidTransition)
+				require.False(t, ok)
+			})
+		}
+	})
+
+	t.Run("should reject unknown status values", func(t *testing.T) {
+		svc, repo := setupOrderTest(t)
+
+		repo.EXPECT().TransitionOrderStatus(
+			gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+		).Times(0)
+
+		ok, err := svc.TransitionOrderStatus(t.Context(), orderID, domain.OrderStatus(99), domain.OrderStatus(98))
+		require.ErrorIs(t, err, domain.ErrInvalidTransition)
+		require.False(t, ok)
+	})
+
+	t.Run("should reject known from with unknown to", func(t *testing.T) {
+		svc, repo := setupOrderTest(t)
+
+		repo.EXPECT().TransitionOrderStatus(
+			gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+		).Times(0)
+
+		ok, err := svc.TransitionOrderStatus(t.Context(), orderID, domain.StatusPending, domain.OrderStatus(99))
+		require.ErrorIs(t, err, domain.ErrInvalidTransition)
+		require.False(t, ok)
+	})
+
+	t.Run("should short-circuit nil orderID before invalid transition check", func(t *testing.T) {
+		svc, repo := setupOrderTest(t)
+
+		repo.EXPECT().TransitionOrderStatus(
+			gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+		).Times(0)
+
+		ok, err := svc.TransitionOrderStatus(t.Context(), uuid.Nil(), domain.StatusPaid, domain.StatusPaid)
+		require.ErrorIs(t, err, domain.ErrInvalidOrderID, "nil orderID check must run before from==to check")
+		require.False(t, ok)
+	})
+
+	t.Run("should return false when repo rejects transition (guard returned false)", func(t *testing.T) {
+		svc, repo := setupOrderTest(t)
+
+		repo.EXPECT().TransitionOrderStatus(
+			gomock.Any(), orderID,
+			domain.StatusPending, domain.StatusProcessing, gomock.Any(),
+		).Return(false, nil)
+
+		ok, err := svc.TransitionOrderStatus(t.Context(), orderID, domain.StatusPending, domain.StatusProcessing)
+		require.NoError(t, err)
+		require.False(t, ok)
+	})
+
+	t.Run("should propagate generic repo error", func(t *testing.T) {
+		svc, repo := setupOrderTest(t)
+
+		repo.EXPECT().TransitionOrderStatus(
+			gomock.Any(), orderID,
+			domain.StatusPending, domain.StatusProcessing, gomock.Any(),
+		).Return(false, errors.New("db timeout"))
+
+		ok, err := svc.TransitionOrderStatus(t.Context(), orderID, domain.StatusPending, domain.StatusProcessing)
+		require.ErrorContains(t, err, "db timeout")
+		require.False(t, ok)
+	})
+
+	t.Run("should propagate ErrOrderNotFound from repo", func(t *testing.T) {
+		svc, repo := setupOrderTest(t)
+
+		repo.EXPECT().TransitionOrderStatus(
+			gomock.Any(), orderID,
+			domain.StatusPending, domain.StatusProcessing, gomock.Any(),
+		).Return(false, domain.ErrOrderNotFound)
+
+		ok, err := svc.TransitionOrderStatus(t.Context(), orderID, domain.StatusPending, domain.StatusProcessing)
+		require.ErrorIs(t, err, domain.ErrOrderNotFound)
+		require.False(t, ok)
+	})
+
+	t.Run("should pass a recent UTC time to repo", func(t *testing.T) {
+		svc, repo := setupOrderTest(t)
+
+		before := time.Now().UTC()
+
+		repo.EXPECT().TransitionOrderStatus(
+			gomock.Any(), orderID,
+			domain.StatusPending, domain.StatusProcessing,
+			gomock.Any(),
+		).DoAndReturn(func(_ context.Context, _ uuid.UUID, _, _ domain.OrderStatus, updatedAt time.Time) (bool, error) {
+			after := time.Now().UTC()
+			require.False(t, updatedAt.Before(before.Add(-time.Second)), "updatedAt should not be in the past")
+			require.False(t, updatedAt.After(after.Add(time.Second)), "updatedAt should not be in the future")
+			require.Equal(t, time.UTC, updatedAt.Location(), "updatedAt must be in UTC")
+			return true, nil
+		})
+
+		ok, err := svc.TransitionOrderStatus(t.Context(), orderID, domain.StatusPending, domain.StatusProcessing)
+		require.NoError(t, err)
+		require.True(t, ok)
+	})
+
+	t.Run("should propagate the exact context to repo", func(t *testing.T) {
+		svc, repo := setupOrderTest(t)
+		type ctxKey string
+		ctx := context.WithValue(context.Background(), ctxKey("trace_id"), "trace-abc-123")
+
+		repo.EXPECT().TransitionOrderStatus(
+			ctx, orderID,
+			domain.StatusPending, domain.StatusProcessing, gomock.Any(),
+		).Return(true, nil)
+
+		ok, err := svc.TransitionOrderStatus(ctx, orderID, domain.StatusPending, domain.StatusProcessing)
+		require.NoError(t, err)
+		require.True(t, ok)
 	})
 }
