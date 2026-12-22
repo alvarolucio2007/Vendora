@@ -348,3 +348,187 @@ func TestPublisher_Errors(t *testing.T) {
 		}
 	})
 }
+func TestPublisher_PublishOrderFailed(t *testing.T) {
+	publisher, stream := setupPublisherWithStream(t)
+	orderID := uuid.New()
+
+	require.NoError(t, publisher.PublishOrderFailed(t.Context(), domain.OrderFailed{
+		OrderID: orderID,
+		Reason:  "payment declined",
+	}))
+
+	msg := readOneMessage(t, stream)
+	require.Equal(t, "order.failed", msg.Subject())
+	assertMsgID(t, msg, "order-failed-"+orderID.String())
+	assertJSONField(t, msg, "order_id", orderID.String())
+	assertJSONField(t, msg, "reason", "payment declined")
+}
+
+func TestPublisher_PublishOrderFailed_EmptyReasonOmitted(t *testing.T) {
+	publisher, stream := setupPublisherWithStream(t)
+	orderID := uuid.New()
+
+	require.NoError(t, publisher.PublishOrderFailed(t.Context(), domain.OrderFailed{
+		OrderID: orderID,
+		Reason:  "",
+	}))
+
+	msg := readOneMessage(t, stream)
+
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(msg.Data(), &payload))
+
+	_, hasReason := payload["reason"]
+	require.False(t, hasReason,
+		"OrderFailed.Reason has omitempty — empty reason must be omitted from JSON, unlike PaymentFailed.Reason")
+	assertJSONField(t, msg, "order_id", orderID.String())
+}
+
+func TestPublisher_PublishOrderFailed_Dedup(t *testing.T) {
+	publisher, stream := setupPublisherWithStream(t)
+	orderID := uuid.New()
+	evt := domain.OrderFailed{OrderID: orderID, Reason: "declined"}
+
+	require.NoError(t, publisher.PublishOrderFailed(t.Context(), evt))
+	require.NoError(t, publisher.PublishOrderFailed(t.Context(), evt))
+
+	info, err := stream.Info(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), info.State.Msgs, "NATS should deduplicate same order.failed event")
+}
+
+func TestPublisher_PublishOrderFailed_DedupIgnoresReason(t *testing.T) {
+	publisher, stream := setupPublisherWithStream(t)
+	orderID := uuid.New()
+
+	require.NoError(t, publisher.PublishOrderFailed(t.Context(), domain.OrderFailed{
+		OrderID: orderID,
+		Reason:  "first reason",
+	}))
+	require.NoError(t, publisher.PublishOrderFailed(t.Context(), domain.OrderFailed{
+		OrderID: orderID,
+		Reason:  "different reason",
+	}))
+
+	info, err := stream.Info(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), info.State.Msgs,
+		"dedup is by order_id (Nats-Msg-Id) — different reasons for the same order dedup to one message")
+}
+
+func TestPublisher_PublishOrderPaid(t *testing.T) {
+	publisher, stream := setupPublisherWithStream(t)
+	orderID := uuid.New()
+
+	require.NoError(t, publisher.PublishOrderPaid(t.Context(), domain.OrderPaid{OrderID: orderID}))
+
+	msg := readOneMessage(t, stream)
+	require.Equal(t, "order.paid", msg.Subject())
+	assertMsgID(t, msg, "order-paid-"+orderID.String())
+	assertJSONField(t, msg, "order_id", orderID.String())
+}
+
+func TestPublisher_PublishOrderPaid_Dedup(t *testing.T) {
+	publisher, stream := setupPublisherWithStream(t)
+	orderID := uuid.New()
+	evt := domain.OrderPaid{OrderID: orderID}
+
+	require.NoError(t, publisher.PublishOrderPaid(t.Context(), evt))
+	require.NoError(t, publisher.PublishOrderPaid(t.Context(), evt))
+
+	info, err := stream.Info(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), info.State.Msgs, "NATS should deduplicate same order.paid event")
+}
+
+func TestPublisher_PublishOrderPaid_MultipleOrders(t *testing.T) {
+	publisher, stream := setupPublisherWithStream(t)
+	orderID1 := uuid.New()
+	orderID2 := uuid.New()
+
+	require.NoError(t, publisher.PublishOrderPaid(t.Context(), domain.OrderPaid{OrderID: orderID1}))
+	require.NoError(t, publisher.PublishOrderPaid(t.Context(), domain.OrderPaid{OrderID: orderID2}))
+
+	info, err := stream.Info(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), info.State.Msgs, "different order IDs must produce distinct messages")
+}
+
+func TestPublisher_OrderLifecycleDistinctMessages(t *testing.T) {
+	publisher, stream := setupPublisherWithStream(t)
+	orderID := uuid.New()
+
+	require.NoError(t, publisher.PublishOrderPaid(t.Context(), domain.OrderPaid{OrderID: orderID}))
+	require.NoError(t, publisher.PublishOrderFailed(t.Context(), domain.OrderFailed{OrderID: orderID, Reason: "x"}))
+	require.NoError(t, publisher.PublishPaymentSucceeded(t.Context(), domain.PaymentSucceeded{OrderID: orderID, ChargeID: "ch_1"}))
+	require.NoError(t, publisher.PublishPaymentFailed(t.Context(), domain.PaymentFailed{OrderID: orderID, Reason: "y"}))
+
+	info, err := stream.Info(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, uint64(4), info.State.Msgs,
+		"four distinct event types for the same order ID must produce four messages (different Nats-Msg-Id prefixes)")
+}
+
+func TestPublisher_Errors_OrderFailedOrderPaid(t *testing.T) {
+	type publisherCall func(*natsAdapter.Publisher, context.Context) error
+
+	calls := []struct {
+		name string
+		call publisherCall
+	}{
+		{
+			name: "PublishOrderFailed",
+			call: func(p *natsAdapter.Publisher, ctx context.Context) error {
+				return p.PublishOrderFailed(ctx, domain.OrderFailed{OrderID: uuid.New(), Reason: "x"})
+			},
+		},
+		{
+			name: "PublishOrderPaid",
+			call: func(p *natsAdapter.Publisher, ctx context.Context) error {
+				return p.PublishOrderPaid(ctx, domain.OrderPaid{OrderID: uuid.New()})
+			},
+		},
+	}
+
+	t.Run("context canceled", func(t *testing.T) {
+		for _, tc := range calls {
+			t.Run(tc.name, func(t *testing.T) {
+				publisher, _ := setupPublisherWithStream(t)
+				ctx, cancel := context.WithCancel(context.Background())
+				cancel()
+
+				err := tc.call(publisher, ctx)
+				require.Error(t, err, "publish with canceled context should fail")
+			})
+		}
+	})
+
+	t.Run("stream missing", func(t *testing.T) {
+		for _, tc := range calls {
+			t.Run(tc.name, func(t *testing.T) {
+				publisher := setupPublisherWithoutStream(t)
+
+				err := tc.call(publisher, t.Context())
+				require.Error(t, err, "publish with no matching stream should fail")
+			})
+		}
+	})
+
+	t.Run("connection closed", func(t *testing.T) {
+		for _, tc := range calls {
+			t.Run(tc.name, func(t *testing.T) {
+				conn, err := natslib.Connect(testConnStr)
+				require.NoError(t, err)
+
+				js, err := jetstream.New(conn)
+				require.NoError(t, err)
+
+				conn.Close()
+
+				publisher := natsAdapter.NewPublisher(js)
+				err = tc.call(publisher, t.Context())
+				require.Error(t, err, "publish with closed connection should fail")
+			})
+		}
+	})
+}
