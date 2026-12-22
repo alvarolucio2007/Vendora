@@ -484,6 +484,34 @@ func (mr *MockEventPublisherMockRecorder) PublishOrderCreated(ctx, evt any) *gom
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PublishOrderCreated", reflect.TypeOf((*MockEventPublisher)(nil).PublishOrderCreated), ctx, evt)
 }
 
+// PublishOrderFailed mocks base method.
+func (m *MockEventPublisher) PublishOrderFailed(ctx context.Context, evt domain.OrderFailed) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PublishOrderFailed", ctx, evt)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// PublishOrderFailed indicates an expected call of PublishOrderFailed.
+func (mr *MockEventPublisherMockRecorder) PublishOrderFailed(ctx, evt any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PublishOrderFailed", reflect.TypeOf((*MockEventPublisher)(nil).PublishOrderFailed), ctx, evt)
+}
+
+// PublishOrderPaid mocks base method.
+func (m *MockEventPublisher) PublishOrderPaid(ctx context.Context, evt domain.OrderPaid) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PublishOrderPaid", ctx, evt)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// PublishOrderPaid indicates an expected call of PublishOrderPaid.
+func (mr *MockEventPublisherMockRecorder) PublishOrderPaid(ctx, evt any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PublishOrderPaid", reflect.TypeOf((*MockEventPublisher)(nil).PublishOrderPaid), ctx, evt)
+}
+
 // PublishPaymentFailed mocks base method.
 func (m *MockEventPublisher) PublishPaymentFailed(ctx context.Context, evt domain.PaymentFailed) error {
 	m.ctrl.T.Helper()

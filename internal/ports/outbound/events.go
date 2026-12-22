@@ -50,4 +50,26 @@ type EventPublisher interface {
 	// Returns an error if ctx is cancelled or expires, if marshaling fails, or
 	// if publishing to the broker fails.
 	PublishPaymentFailed(ctx context.Context, evt domain.PaymentFailed) error
+
+	// PublishOrderPaid publishes a [domain.OrderPaid] event notifying
+	// downstream consumers that payment for an order has been completed.
+	//
+	// Implementations should serialize the event into the transport's wire
+	// format and preserve order correlation and deduplication metadata.
+	//
+	// Returns nil if the event was accepted by the broker.
+	// Returns an error if ctx is cancelled or expires, if marshaling fails, or
+	// if publishing to the broker fails.
+	PublishOrderPaid(ctx context.Context, evt domain.OrderPaid) error
+
+	// PublishOrderFailed publishes a [domain.OrderFailed] event notifying
+	// downstream consumers that an order failed during processing or payment.
+	//
+	// Implementations should retain the failure reason and order identifiers so
+	// downstream sagas or projections can reconcile terminal state.
+	//
+	// Returns nil if the event was accepted by the broker.
+	// Returns an error if ctx is cancelled or expires, if marshaling fails, or
+	// if publishing to the broker fails.
+	PublishOrderFailed(ctx context.Context, evt domain.OrderFailed) error
 }
