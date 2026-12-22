@@ -22,7 +22,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := app.LoadEnv("./../../.env"); err != nil {
+	if err := app.LoadEnv(".env"); err != nil {
 		log.Fatalf("%s", err.Error())
 	}
 	// --- Postgres ---
@@ -81,6 +81,18 @@ func main() {
 		log.Fatalf("nats consume: %v", err)
 	}
 	defer cc.Stop()
+
+	svc := service.NewOrderSagaService(orderRepo, publisher)
+	sagaHandler := inNats.NewOrderSagaHandler(svc, ctx)
+	sagaConsumer, err := stream.CreateOrUpdateConsumer(ctx, jetstream.ConsumerConfig{
+		Durable:        "order-saga",
+		FilterSubjects: []string{"payment.succeeded", "payment.failed"},
+		AckPolicy:      jetstream.AckExplicitPolicy,
+		AckWait:        30 * time.Second,
+		MaxDeliver:     5,
+	})
+	sagaCC, err := sagaConsumer.Consume(sagaHandler.Handle)
+	defer sagaCC.Stop()
 
 	log.Println("payment-worker running...")
 	<-ctx.Done()
