@@ -78,14 +78,13 @@ func (p *Publisher) PublishPaymentFailed(ctx context.Context, evt domain.Payment
 	if err != nil {
 		return fmt.Errorf("nats: marshal payment failed: %w", err)
 	}
-	ack, err := p.js.Publish(ctx,
+	_, err = p.js.Publish(ctx,
 		"payment.failed",
 		data,
 		jetstream.WithMsgID("payment-failed-"+failPay.OrderID.String()))
 	if err != nil {
 		return err
 	}
-	_ = ack
 	return nil
 }
 
@@ -110,13 +109,73 @@ func (p *Publisher) PublishPaymentSucceeded(ctx context.Context, evt domain.Paym
 	if err != nil {
 		return fmt.Errorf("nats: marshal payment succeeded: %w", err)
 	}
-	ack, err := p.js.Publish(ctx,
+	_, err = p.js.Publish(ctx,
 		"payment.succeeded",
 		data,
 		jetstream.WithMsgID("payment-succeeded-"+successPay.OrderID.String()))
 	if err != nil {
 		return err
 	}
-	_ = ack
+	return nil
+}
+
+// OrderFailed is the JSON wire payload published on the "order.failed"
+// JetStream subject.
+type OrderFailed struct {
+	OrderID uuid.UUID `json:"order_id"`
+	Reason  string    `json:"reason,omitempty"`
+}
+
+// PublishOrderFailed implements [ports.EventPublisher].
+//
+// PublishOrderFailed serializes evt as [OrderFailed] and publishes it to the
+// "order.failed" subject with a deduplication message ID derived from the
+// order ID.
+//
+// Returns a wrapped marshaling error if JSON encoding fails, or any error
+// returned by [jetstream.JetStream.Publish].
+func (p *Publisher) PublishOrderFailed(ctx context.Context, evt domain.OrderFailed) error {
+	orderFail := OrderFailed(evt)
+	data, err := json.Marshal(orderFail)
+	if err != nil {
+		return fmt.Errorf("nats: marshal order failed: %w", err)
+	}
+	_, err = p.js.Publish(ctx,
+		"order.failed",
+		data,
+		jetstream.WithMsgID("order-failed-"+orderFail.OrderID.String()))
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+// OrderPaid is the JSON wire payload published on the "order.paid" JetStream
+// subject.
+type OrderPaid struct {
+	OrderID uuid.UUID `json:"order_id"`
+}
+
+// PublishOrderPaid implements [ports.EventPublisher].
+//
+// PublishOrderPaid serializes evt as [OrderPaid] and publishes it to the
+// "order.paid" subject with a deduplication message ID derived from the order
+// ID.
+//
+// Returns a wrapped marshaling error if JSON encoding fails, or any error
+// returned by [jetstream.JetStream.Publish].
+func (p *Publisher) PublishOrderPaid(ctx context.Context, evt domain.OrderPaid) error {
+	orderPaid := OrderPaid(evt)
+	data, err := json.Marshal(orderPaid)
+	if err != nil {
+		return fmt.Errorf("nats: marshal order paid: %w", err)
+	}
+	_, err = p.js.Publish(ctx,
+		"order.paid",
+		data,
+		jetstream.WithMsgID("order-paid-"+orderPaid.OrderID.String()))
+	if err != nil {
+		return err
+	}
 	return nil
 }
