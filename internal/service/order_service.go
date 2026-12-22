@@ -200,6 +200,16 @@ func (o *OrderService) DeleteOrder(ctx context.Context, orderID uuid.UUID) error
 	return nil
 }
 
+// TransitionOrderStatus validates an order status transition and applies it
+// through [ports.OrderRepository] using the current UTC timestamp.
+//
+// Validation errors:
+//   - Returns [domain.ErrInvalidOrderID] if orderID is [uuid.Nil].
+//   - Returns [domain.ErrInvalidTransition] if from equals to or
+//     [domain.OrderStatus.CanTransitionTo] rejects the transition.
+//
+// Returns repository errors as-is; otherwise returns whether the compare-and-swap
+// update modified a row.
 func (o *OrderService) TransitionOrderStatus(ctx context.Context, orderID uuid.UUID, from, to domain.OrderStatus) (bool, error) {
 	if orderID == uuid.Nil() {
 		return false, domain.ErrInvalidOrderID
