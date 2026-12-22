@@ -91,7 +91,13 @@ func main() {
 		AckWait:        30 * time.Second,
 		MaxDeliver:     5,
 	})
+	if err != nil {
+		log.Fatalf("saga consumer: %v", err)
+	}
 	sagaCC, err := sagaConsumer.Consume(sagaHandler.Handle)
+	if err != nil {
+		log.Fatalf("saga cc: %v", err)
+	}
 	defer sagaCC.Stop()
 
 	log.Println("payment-worker running...")
