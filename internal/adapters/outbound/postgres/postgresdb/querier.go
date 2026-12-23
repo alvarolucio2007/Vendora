@@ -23,6 +23,7 @@ type Querier interface {
 	GetPaymentByOrderID(ctx context.Context, orderID uuid.UUID) (PaymentAttempt, error)
 	GetUserByEmail(ctx context.Context, lower string) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
+	InsertStockRelease(ctx context.Context, arg InsertStockReleaseParams) (int64, error)
 	MarkFailed(ctx context.Context, arg MarkFailedParams) (int64, error)
 	MarkSucceeded(ctx context.Context, arg MarkSucceededParams) (int64, error)
 	TransitionOrderStatus(ctx context.Context, arg TransitionOrderStatusParams) (int64, error)

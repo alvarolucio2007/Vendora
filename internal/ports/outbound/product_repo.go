@@ -100,4 +100,21 @@ type ProductRepository interface {
 	// referential constraint such as existing orders referencing the
 	// product).
 	Delete(ctx context.Context, productID uuid.UUID) error
+
+	// DecrementStock atomically subtracts qty from the stock of the product
+	// identified by productID.
+	//
+	// Implementations must reject negative or zero qty and prevent stock from
+	// dropping below zero (returning a domain error when insufficient).
+	//
+	// Returns [domain.ErrProductNotFound] when no product matches productID.
+	DecrementStock(ctx context.Context, productID uuid.UUID, qty int64) error
+
+	// IncrementStock atomically adds qty to the stock of the product
+	// identified by productID.
+	//
+	// Implementations must reject negative or zero qty.
+	//
+	// Returns [domain.ErrProductNotFound] when no product matches productID.
+	IncrementStock(ctx context.Context, productID uuid.UUID, qty int64) error
 }

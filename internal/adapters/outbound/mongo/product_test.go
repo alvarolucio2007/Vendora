@@ -2,6 +2,7 @@ package mongo_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -540,5 +541,336 @@ func TestProductRepo_ListByName(t *testing.T) {
 
 		_, err := testRepo.ListByName(ctx, "Laptop")
 		require.Error(t, err)
+	})
+}
+func TestProductRepo_IncrementStock(t *testing.T) {
+	cleanupProducts(t)
+
+	t.Run("should increment stock by qty", func(t *testing.T) {
+		p := newProduct(func(p *domain.Product) { p.Stock = 10 })
+		seedProduct(t, p)
+
+		require.NoError(t, testRepo.IncrementStock(context.Background(), p.ID, 5))
+
+		got, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.Equal(t, int64(15), got.Stock)
+	})
+
+	t.Run("should accumulate multiple sequential increments", func(t *testing.T) {
+		p := newProduct(func(p *domain.Product) { p.Stock = 0 })
+		seedProduct(t, p)
+
+		for range 5 {
+			require.NoError(t, testRepo.IncrementStock(context.Background(), p.ID, 10))
+		}
+
+		got, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.Equal(t, int64(50), got.Stock)
+	})
+
+	t.Run("should accept increment on zero stock", func(t *testing.T) {
+		p := newProduct(func(p *domain.Product) { p.Stock = 0 })
+		seedProduct(t, p)
+
+		require.NoError(t, testRepo.IncrementStock(context.Background(), p.ID, 1))
+
+		got, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.Equal(t, int64(1), got.Stock)
+	})
+
+	t.Run("should accept increment on already-high stock", func(t *testing.T) {
+		p := newProduct(func(p *domain.Product) { p.Stock = 1_000_000 })
+		seedProduct(t, p)
+
+		require.NoError(t, testRepo.IncrementStock(context.Background(), p.ID, 500))
+
+		got, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.Equal(t, int64(1_000_500), got.Stock)
+	})
+
+	t.Run("should fail with qty=0 and not modify stock", func(t *testing.T) {
+		p := newProduct(func(p *domain.Product) { p.Stock = 10 })
+		seedProduct(t, p)
+
+		err := testRepo.IncrementStock(context.Background(), p.ID, 0)
+		require.ErrorIs(t, err, domain.ErrInvalidQuantity)
+
+		got, readErr := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, readErr)
+		require.Equal(t, int64(10), got.Stock, "qty=0 must not touch stock")
+	})
+
+	t.Run("should fail with negative qty and not modify stock", func(t *testing.T) {
+		p := newProduct(func(p *domain.Product) { p.Stock = 10 })
+		seedProduct(t, p)
+
+		err := testRepo.IncrementStock(context.Background(), p.ID, -5)
+		require.ErrorIs(t, err, domain.ErrInvalidQuantity)
+
+		got, readErr := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, readErr)
+		require.Equal(t, int64(10), got.Stock)
+	})
+
+	t.Run("should fail with negative qty even for non-existent ID (guard first)", func(t *testing.T) {
+		err := testRepo.IncrementStock(context.Background(), uuid.New(), -1)
+		require.ErrorIs(t, err, domain.ErrInvalidQuantity,
+			"qty guard must run before DB lookup - not found not surfaced")
+	})
+
+	t.Run("should return ErrProductNotFound for unknown ID", func(t *testing.T) {
+		err := testRepo.IncrementStock(context.Background(), uuid.New(), 5)
+		require.ErrorIs(t, err, domain.ErrProductNotFound)
+	})
+
+	t.Run("should return ErrProductNotFound for uuid.Nil", func(t *testing.T) {
+		err := testRepo.IncrementStock(context.Background(), uuid.Nil(), 5)
+		require.ErrorIs(t, err, domain.ErrProductNotFound)
+	})
+
+	t.Run("should preserve other fields", func(t *testing.T) {
+		p := newProduct(func(p *domain.Product) {
+			p.Stock = 10
+			p.Name = "Widget"
+			p.Description = "desc"
+			p.PriceInCents = 999
+			p.Category = "gadgets"
+			p.Specs = map[string]any{"color": "blue"}
+		})
+		seedProduct(t, p)
+
+		require.NoError(t, testRepo.IncrementStock(context.Background(), p.ID, 5))
+
+		got, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.Equal(t, "Widget", got.Name)
+		require.Equal(t, "desc", got.Description)
+		require.Equal(t, int64(999), got.PriceInCents)
+		require.Equal(t, "gadgets", got.Category)
+		require.Equal(t, map[string]any{"color": "blue"}, got.Specs)
+		require.Equal(t, int64(15), got.Stock)
+	})
+
+	t.Run("should set updated_at to a recent timestamp", func(t *testing.T) {
+		original := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
+		p := newProduct(func(p *domain.Product) {
+			p.Stock = 10
+			p.UpdatedAt = &original
+		})
+		seedProduct(t, p)
+
+		before := time.Now().UTC()
+		require.NoError(t, testRepo.IncrementStock(context.Background(), p.ID, 5))
+		after := time.Now().UTC()
+
+		got, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.NotNil(t, got.UpdatedAt)
+		require.True(t, got.UpdatedAt.After(original), "updated_at must be newer than before")
+		require.False(t, got.UpdatedAt.Before(before.Add(-time.Second)), "updated_at should be ~now, not in the past")
+		require.False(t, got.UpdatedAt.After(after.Add(time.Second)), "updated_at should be ~now, not in the future")
+	})
+
+	t.Run("should not modify created_at", func(t *testing.T) {
+		originalCreate := time.Now().UTC().Add(-24 * time.Hour).Truncate(time.Millisecond)
+		p := newProduct(func(p *domain.Product) {
+			p.Stock = 10
+			p.CreatedAt = originalCreate
+		})
+		seedProduct(t, p)
+
+		require.NoError(t, testRepo.IncrementStock(context.Background(), p.ID, 5))
+
+		got, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.True(t, originalCreate.Equal(got.CreatedAt), "created_at is immutable")
+	})
+
+	t.Run("should fail with canceled context and not modify stock", func(t *testing.T) {
+		p := newProduct(func(p *domain.Product) { p.Stock = 10 })
+		seedProduct(t, p)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		err := testRepo.IncrementStock(ctx, p.ID, 5)
+		require.ErrorIs(t, err, context.Canceled)
+
+		got, readErr := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, readErr)
+		require.Equal(t, int64(10), got.Stock, "canceled ctx must not modify stock")
+	})
+
+	t.Run("should accept MaxInt64 qty starting from zero", func(t *testing.T) {
+		p := newProduct(func(p *domain.Product) { p.Stock = 0 })
+		seedProduct(t, p)
+
+		require.NoError(t, testRepo.IncrementStock(context.Background(), p.ID, 9223372036854775807))
+
+		got, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.Equal(t, int64(9223372036854775807), got.Stock)
+	})
+
+	t.Run("int64 overflow: documents driver response", func(t *testing.T) {
+		p := newProduct(func(p *domain.Product) { p.Stock = 9223372036854775807 })
+		seedProduct(t, p)
+
+		err := testRepo.IncrementStock(context.Background(), p.ID, 1)
+		if err != nil {
+			t.Logf("driver rejected overflow: %v", err)
+		} else {
+			got, readErr := testRepo.ReadByID(context.Background(), p.ID)
+			require.NoError(t, readErr)
+			t.Logf("int64 overflow silently wrapped: stock=%d", got.Stock)
+		}
+	})
+
+	t.Run("does not interact with optimistic lock (no version filter)", func(t *testing.T) {
+		p := newProduct(func(p *domain.Product) {
+			p.Stock = 10
+			p.Version = 999
+		})
+		seedProduct(t, p)
+
+		require.NoError(t, testRepo.IncrementStock(context.Background(), p.ID, 5),
+			"version filter is absent - any version value is accepted by IncrementStock")
+
+		got, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.Equal(t, int64(15), got.Stock)
+	})
+}
+
+func TestProductRepo_IncrementStock_Concurrency(t *testing.T) {
+	cleanupProducts(t)
+
+	t.Run("N parallel increments all accumulate atomically", func(t *testing.T) {
+		p := newProduct(func(p *domain.Product) { p.Stock = 0 })
+		seedProduct(t, p)
+
+		const n = 20
+		const qty = int64(5)
+
+		var wg sync.WaitGroup
+		errs := make([]error, n)
+
+		for i := range n {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				errs[idx] = testRepo.IncrementStock(context.Background(), p.ID, qty)
+			}(i)
+		}
+		wg.Wait()
+
+		for i, err := range errs {
+			require.NoError(t, err, "goroutine %d failed", i)
+		}
+
+		got, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.Equal(t, int64(n)*qty, got.Stock, "$inc must be atomic - no lost updates")
+	})
+
+	t.Run("mixed parallel increments with different quantities", func(t *testing.T) {
+		p := newProduct(func(p *domain.Product) { p.Stock = 0 })
+		seedProduct(t, p)
+
+		quantities := []int64{1, 2, 3, 4, 5, 10, 20, 100}
+
+		var wg sync.WaitGroup
+		errs := make([]error, len(quantities))
+
+		for i, q := range quantities {
+			wg.Add(1)
+			go func(idx int, qty int64) {
+				defer wg.Done()
+				errs[idx] = testRepo.IncrementStock(context.Background(), p.ID, qty)
+			}(i, q)
+		}
+		wg.Wait()
+
+		for i, err := range errs {
+			require.NoError(t, err, "goroutine %d (qty=%d) failed", i, quantities[i])
+		}
+
+		var expected int64
+		for _, q := range quantities {
+			expected += q
+		}
+
+		got, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.Equal(t, expected, got.Stock)
+	})
+
+	t.Run("parallel increments on non-existent ID all return ErrProductNotFound", func(t *testing.T) {
+		ghost := uuid.New()
+
+		const n = 10
+		var wg sync.WaitGroup
+		errs := make([]error, n)
+
+		for i := range n {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				errs[idx] = testRepo.IncrementStock(context.Background(), ghost, 1)
+			}(i)
+		}
+		wg.Wait()
+
+		for i, err := range errs {
+			require.ErrorIs(t, err, domain.ErrProductNotFound, "goroutine %d", i)
+		}
+	})
+
+	t.Run("parallel mix of valid and invalid qty: only valid increments", func(t *testing.T) {
+		p := newProduct(func(p *domain.Product) { p.Stock = 0 })
+		seedProduct(t, p)
+
+		type job struct {
+			qty     int64
+			wantErr error
+		}
+		jobs := []job{
+			{5, nil},
+			{0, domain.ErrInvalidQuantity},
+			{3, nil},
+			{-2, domain.ErrInvalidQuantity},
+			{7, nil},
+			{0, domain.ErrInvalidQuantity},
+			{-100, domain.ErrInvalidQuantity},
+			{1, nil},
+		}
+
+		var wg sync.WaitGroup
+		errs := make([]error, len(jobs))
+
+		for i, j := range jobs {
+			wg.Add(1)
+			go func(idx int, j job) {
+				defer wg.Done()
+				errs[idx] = testRepo.IncrementStock(context.Background(), p.ID, j.qty)
+			}(i, j)
+		}
+		wg.Wait()
+
+		for i, j := range jobs {
+			if j.wantErr != nil {
+				require.ErrorIs(t, errs[i], j.wantErr, "goroutine %d (qty=%d)", i, j.qty)
+			} else {
+				require.NoError(t, errs[i], "goroutine %d (qty=%d)", i, j.qty)
+			}
+		}
+
+		got, err := testRepo.ReadByID(context.Background(), p.ID)
+		require.NoError(t, err)
+		require.Equal(t, int64(5+3+7+1), got.Stock, "only valid increments must have applied")
 	})
 }

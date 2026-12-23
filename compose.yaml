@@ -37,21 +37,6 @@ services:
         networks:
             - vendora-network
 
-    cache:
-        image: valkey/valkey:9-alpine3.24
-        container_name: vendora-cache
-        restart: unless-stopped
-        ports:
-            - "6379:6379"
-        networks:
-            - vendora-network
-        healthcheck:
-            test: ["CMD", "valkey-cli", "ping"]
-            interval: 15s
-            timeout: 5s
-            retries: 3
-            start_period: 15s
-
     mongo:
         image: mongo:9.0.8-resolute
         container_name: vendora-mg-db
