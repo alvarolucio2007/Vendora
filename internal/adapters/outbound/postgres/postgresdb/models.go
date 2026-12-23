@@ -42,6 +42,12 @@ type PaymentAttempt struct {
 	UpdatedAt       pgtype.Timestamptz
 }
 
+type StockRelease struct {
+	OrderID   uuid.UUID
+	ProductID uuid.UUID
+	CreatedAt pgtype.Timestamptz
+}
+
 type User struct {
 	ID           uuid.UUID
 	Name         string
