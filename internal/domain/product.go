@@ -20,9 +20,21 @@ var (
 	// delete targets an identifier that is not present in storage.
 	ErrProductNotFound = errors.New("product not found")
 
+	// ErrProductAlreadyExists indicates that a product with the same identifier
+	// already exists.
 	ErrProductAlreadyExists = errors.New("product already exists")
 
+	// ErrProductVersionConflict indicates an optimistic concurrency conflict
+	// while updating a [Product].
 	ErrProductVersionConflict = errors.New("product version conflict")
+
+	// ErrInvalidQuantity indicates that a requested quantity is zero, negative,
+	// or otherwise invalid for the operation.
+	ErrInvalidQuantity = errors.New("invalid quantity")
+
+	// ErrInsufficientStock indicates that a [Product] does not have enough
+	// available stock to satisfy the requested operation.
+	ErrInsufficientStock = errors.New("insufficient stock")
 )
 
 // Product is the core aggregate representing a sellable item.
