@@ -31,7 +31,7 @@ func TestMain(m *testing.M) {
 
 	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
-			Image:        "nats:2.10-alpine",
+			Image:        "nats:2.15-alpine3.25",
 			ExposedPorts: []string{"4222/tcp"},
 			Cmd:          []string{"-js"},
 			WaitingFor:   wait.ForListeningPort("4222/tcp"),
