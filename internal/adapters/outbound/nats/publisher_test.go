@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -72,12 +73,15 @@ func TestMain(m *testing.M) {
 
 func setupPublisherWithStream(t *testing.T) (*natsAdapter.Publisher, jetstream.Stream) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := t.Context()
 
-	_ = testJS.DeleteStream(ctx, "VENDORA")
+	streamName := "VENDORA_" + strings.ToUpper(uuid.New().String()[:8])
+	t.Cleanup(func() {
+		_ = testJS.DeleteStream(context.Background(), streamName)
+	})
 
 	stream, err := testJS.CreateStream(ctx, jetstream.StreamConfig{
-		Name:     "VENDORA",
+		Name:     streamName,
 		Subjects: []string{"order.>", "payment.>"},
 	})
 	require.NoError(t, err)
