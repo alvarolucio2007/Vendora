@@ -290,3 +290,77 @@ func toDomain(doc ProductDocument) (domain.Product, error) {
 		Version:      doc.Version,
 	}, nil
 }
+
+// DecrementStock implements [ports.ProductRepository].
+//
+// DecrementStock atomically subtracts qty from the stock of the product
+// matching productID in MongoDB within [platform.MongoQueryTimeout].
+//
+// Returns [domain.ErrInvalidQuantity] if qty is zero or negative.
+// Returns [domain.ErrProductNotFound] if no document matches productID.
+// Returns [domain.ErrInsufficientStock] if stock is lower than qty.
+// Returns any underlying MongoDB error otherwise.
+func (p *ProductRepo) DecrementStock(ctx context.Context, productID uuid.UUID, qty int64) error {
+	ctx, cancel := context.WithTimeout(ctx, platform.MongoQueryTimeout)
+	defer cancel()
+
+	if qty <= 0 {
+		return domain.ErrInvalidQuantity
+	}
+
+	res, err := p.coll.Updater().
+		Filter(query.And(
+			query.Eq("_id", productID.String()),
+			query.Gte("stock", qty),
+		)).
+		Updates(update.NewBuilder().
+			Inc("stock", -qty).
+			Set("updated_at", time.Now().UTC()).
+			Build()).
+		UpdateOne(ctx)
+	if err != nil {
+		return err
+	}
+	if res.MatchedCount > 0 {
+		return nil
+	}
+
+	_, err = p.coll.Finder().Filter(query.Eq("_id", productID.String())).FindOne(ctx)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return domain.ErrProductNotFound
+	}
+	if err != nil {
+		return err
+	}
+	return domain.ErrInsufficientStock
+}
+
+// IncrementStock implements [ports.ProductRepository].
+//
+// IncrementStock atomically adds qty to the stock of the product matching
+// productID in MongoDB within [platform.MongoQueryTimeout].
+//
+// Returns [domain.ErrInvalidQuantity] if qty is zero or negative.
+// Returns [domain.ErrProductNotFound] if no document matches productID.
+// Returns any underlying MongoDB error otherwise.
+func (p *ProductRepo) IncrementStock(ctx context.Context, productID uuid.UUID, qty int64) error {
+	ctx, cancel := context.WithTimeout(ctx, platform.MongoQueryTimeout)
+	defer cancel()
+	if qty <= 0 {
+		return domain.ErrInvalidQuantity
+	}
+	res, err := p.coll.Updater().
+		Filter(query.Eq("_id", productID.String())).
+		Updates(update.NewBuilder().
+			Inc("stock", qty).
+			Set("updated_at", time.Now().UTC()).
+			Build()).
+		UpdateOne(ctx)
+	if err != nil {
+		return err
+	}
+	if res.MatchedCount == 0 {
+		return domain.ErrProductNotFound
+	}
+	return nil
+}
