@@ -58,7 +58,7 @@ func main() {
 
 	publisher := nats.NewPublisher(js)
 	paymentSvc := service.NewPaymentService(orderRepo, paymentRepo, gateway, publisher)
-	handler := inNats.NewPaymentHandler(paymentSvc, ctx)
+	handler := inNats.NewPaymentHandler(paymentSvc, publisher, ctx)
 
 	stream, err := js.Stream(ctx, platform.StreamName)
 	if err != nil {
@@ -83,7 +83,7 @@ func main() {
 	defer cc.Stop()
 
 	svc := service.NewOrderSagaService(orderRepo, publisher)
-	sagaHandler := inNats.NewOrderSagaHandler(svc, ctx)
+	sagaHandler := inNats.NewOrderSagaHandler(svc, publisher, ctx)
 	sagaConsumer, err := stream.CreateOrUpdateConsumer(ctx, jetstream.ConsumerConfig{
 		Durable:        "order-saga",
 		FilterSubjects: []string{"payment.succeeded", "payment.failed"},

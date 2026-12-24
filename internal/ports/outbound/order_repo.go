@@ -99,4 +99,14 @@ type OrderRepository interface {
 	// Returns an error if ctx is cancelled or expires, or if the underlying
 	// storage operation fails.
 	TransitionOrderStatus(ctx context.Context, orderID uuid.UUID, from, to domain.OrderStatus, updatedAt time.Time) (bool, error)
+
+	// FindStaleProcessingOrders returns orders stuck in a processing state
+	// whose last update timestamp is before updatedBefore, capped at limit.
+	//
+	// Intended for background reaper workers recovering abandoned or timed-out
+	// processing attempts. Returned slices are empty (never nil) when no
+	// matching orders exist; items are not required to be populated.
+	//
+	// Returns an error if the query fails or if ctx is done.
+	FindStaleProcessingOrders(ctx context.Context, updatedBefore time.Time, limit int) ([]domain.Order, error)
 }

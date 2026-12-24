@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"time"
 	"uuid"
 
 	"github.com/alvarolucio2007/vendora/internal/domain"
@@ -13,6 +14,7 @@ import (
 )
 
 var _ ports.EventPublisher = (*Publisher)(nil)
+var _ ports.DLQPublisher = (*Publisher)(nil)
 
 // Publisher is the outbound NATS JetStream adapter implementing
 // [ports.EventPublisher].
@@ -178,4 +180,38 @@ func (p *Publisher) PublishOrderPaid(ctx context.Context, evt domain.OrderPaid) 
 		return err
 	}
 	return nil
+}
+
+// DLQMessage is the JSON wire envelope published to dead letter queue
+// subjects ("dlq." + subject) for unrecoverable JetStream failures.
+type DLQMessage struct {
+	OriginalSubject string            `json:"original_subject"`
+	Consumer        string            `json:"consumer"`
+	Reason          string            `json:"reason"`
+	DeliveryCount   uint64            `json:"delivery_count"`
+	FailedAt        time.Time         `json:"failed_at"`
+	Payload         json.RawMessage   `json:"payload"`
+	Headers         map[string]string `json:"headers"`
+}
+
+// PublishDLQ implements [ports.DLQPublisher].
+//
+// PublishDLQ serializes env as [DLQMessage] and publishes it to the
+// "dlq." + subject JetStream subject with a deduplication message ID derived
+// from env.Consumer.
+//
+// Returns a wrapped marshaling error if JSON encoding fails, or any error
+// returned by [jetstream.JetStream.Publish].
+func (p *Publisher) PublishDLQ(ctx context.Context, subject string, env domain.DLQMessage) error {
+	message := DLQMessage(env)
+	data, err := json.Marshal(message)
+	if err != nil {
+		return fmt.Errorf("nats: marshal publish dlq: %w", err)
+	}
+	_, err = p.js.Publish(ctx,
+		"dlq."+subject,
+		data,
+		jetstream.WithMsgID("dlq-"+env.Consumer),
+	)
+	return err
 }
