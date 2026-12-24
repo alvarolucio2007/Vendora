@@ -9,6 +9,7 @@ import (
 
 	"github.com/alvarolucio2007/vendora/internal/adapters/outbound/nats"
 	"github.com/alvarolucio2007/vendora/internal/domain"
+	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
 	"github.com/alvarolucio2007/vendora/internal/service"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -18,6 +19,7 @@ import (
 // [service.PaymentService].
 type PaymentHandler struct {
 	svc     *service.PaymentService
+	dlq     ports.DLQPublisher
 	baseCtx context.Context
 }
 
@@ -26,8 +28,8 @@ type PaymentHandler struct {
 //
 // Both svc and ctx are expected to be non-nil; passing a nil service will
 // panic when handling messages.
-func NewPaymentHandler(svc *service.PaymentService, ctx context.Context) *PaymentHandler {
-	return &PaymentHandler{svc: svc, baseCtx: ctx}
+func NewPaymentHandler(svc *service.PaymentService, dlq ports.DLQPublisher, ctx context.Context) *PaymentHandler {
+	return &PaymentHandler{svc: svc, dlq: dlq, baseCtx: ctx}
 }
 
 // Handle decodes a JetStream message into a nats.OrderCreated payload and
@@ -50,28 +52,57 @@ func (h *PaymentHandler) Handle(msg jetstream.Msg) {
 	ctx, cancel := context.WithTimeout(h.baseCtx, 20*time.Second)
 	defer cancel()
 
+	meta, _ := msg.Metadata()
+	delivery := uint64(0)
+	if meta != nil {
+		delivery = meta.NumDelivered
+	}
+
 	var wire nats.OrderCreated
 	if err := json.Unmarshal(msg.Data(), &wire); err != nil {
-		log.Printf("payment-worker: invalid payload subject=%s err=%v", msg.Subject(), err)
+		h.publishDLQ(ctx, msg, "invalid payload: "+err.Error(), delivery)
 		_ = msg.Term()
 		return
 	}
-	orderID := wire.OrderID
 
-	err := h.svc.Process(ctx, orderID)
+	// 2. Process
+	err := h.svc.Process(ctx, wire.OrderID)
 	switch {
 	case err == nil:
 		_ = msg.Ack()
-	case errors.Is(err, domain.ErrOrderNotFound):
-		_ = msg.Term()
-	case errors.Is(err, domain.ErrInvalidTransition), errors.Is(err, domain.ErrInvalidOrderID), errors.Is(err, domain.ErrInvalidStatus):
+	case errors.Is(err, domain.ErrOrderNotFound),
+		errors.Is(err, domain.ErrInvalidTransition),
+		errors.Is(err, domain.ErrInvalidOrderID):
+		h.publishDLQ(ctx, msg, err.Error(), delivery)
 		_ = msg.Term()
 	case errors.Is(err, domain.ErrOrderAlreadyProcessing):
+		if delivery >= 5 {
+			h.publishDLQ(ctx, msg, "max deliveries exceeded: "+err.Error(), delivery)
+			_ = msg.Term()
+			return
+		}
 		_ = msg.NakWithDelay(5 * time.Second)
-	case errors.Is(err, domain.ErrUnexpectedOrderStatus):
-		_ = msg.Term()
 	default:
-		log.Printf("payment-worker: process failed order_id=%s err=%v", orderID, err)
+		if delivery >= 5 {
+			h.publishDLQ(ctx, msg, "max deliveries exceeded: "+err.Error(), delivery)
+			_ = msg.Term()
+			return
+		}
 		_ = msg.NakWithDelay(10 * time.Second)
+	}
+}
+
+func (h *PaymentHandler) publishDLQ(ctx context.Context, msg jetstream.Msg, reason string, delivery uint64) {
+	env := domain.DLQMessage{
+		OriginalSubject: msg.Subject(),
+		Consumer:        "payment-worker",
+		Reason:          reason,
+		DeliveryCount:   delivery,
+		FailedAt:        time.Now().UTC(),
+		Payload:         json.RawMessage(msg.Data()),
+		Headers:         flattenHeaders(msg),
+	}
+	if err := h.dlq.PublishDLQ(ctx, msg.Subject(), env); err != nil {
+		log.Printf("payment-worker: dlq publish failed: %v", err)
 	}
 }
