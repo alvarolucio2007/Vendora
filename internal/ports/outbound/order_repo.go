@@ -99,4 +99,6 @@ type OrderRepository interface {
 	// Returns an error if ctx is cancelled or expires, or if the underlying
 	// storage operation fails.
 	TransitionOrderStatus(ctx context.Context, orderID uuid.UUID, from, to domain.OrderStatus, updatedAt time.Time) (bool, error)
+
+	FindStaleProcessingOrders(ctx context.Context, updatedBefore time.Time, limit int) ([]domain.Order, error)
 }
