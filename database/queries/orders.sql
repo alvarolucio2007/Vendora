@@ -36,3 +36,10 @@ WHERE id = $2;
 UPDATE orders
 SET status = $1, updated_at = $2
 WHERE id = $3 AND status = $4;
+
+-- name: FindStaleProcessingOrders :many
+SELECT * FROM orders
+WHERE status = 'processing'
+  AND updated_at < $1
+ORDER BY updated_at ASC
+LIMIT $2;
