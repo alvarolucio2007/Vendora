@@ -5,6 +5,8 @@ import (
 	"time"
 )
 
+// DLQMessage captures an unrecoverable event envelope for dead letter queue
+// (DLQ) publishing, auditing, and replay.
 type DLQMessage struct {
 	OriginalSubject string
 	Consumer        string

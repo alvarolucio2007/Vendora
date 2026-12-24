@@ -276,6 +276,16 @@ func (o *OrderRepo) TransitionOrderStatus(ctx context.Context, orderID uuid.UUID
 }
 
 // FindStaleProcessingOrders implements [ports.OrderRepository].
+//
+// FindStaleProcessingOrders queries PostgreSQL for orders still in a
+// processing state with UpdatedAt before updatedBefore, capped at limit rows,
+// and maps them to [domain.Order] slices. The operation is bounded by
+// [platform.PostgresQueryTimeout].
+//
+// Returns the mapped slice of orders, nil if the query and status conversions
+// succeed.
+// Returns an error if the database query fails or if any row has an invalid
+// status string.
 func (o *OrderRepo) FindStaleProcessingOrders(ctx context.Context, updatedBefore time.Time, limit int) ([]domain.Order, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()

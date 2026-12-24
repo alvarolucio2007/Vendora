@@ -14,22 +14,20 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 )
 
-const maxDeliver = 5
-
 // OrderSagaHandler is the inbound adapter that consumes NATS JetStream
-// payment outcome events and delegates saga progression to
-// [service.OrderSagaService].
+// payment outcome events, delegates saga progression to
+// [service.OrderSagaService], and publishes unrecoverable failures to a DLQ.
 type OrderSagaHandler struct {
 	svc     *service.OrderSagaService
 	dlq     ports.DLQPublisher
 	baseCtx context.Context
 }
 
-// NewOrderSagaHandler constructs an [OrderSagaHandler] wired to svc and using
+// NewOrderSagaHandler constructs an [OrderSagaHandler] wired to svc, dlq, and
 // ctx as the parent context for per-message processing timeouts.
 //
-// Both svc and ctx are expected to be non-nil; passing a nil service will
-// panic when handling messages.
+// Both svc and ctx are expected to be non-nil; passing a nil service or ctx
+// will panic when handling messages.
 func NewOrderSagaHandler(
 	svc *service.OrderSagaService,
 	dlq ports.DLQPublisher,
@@ -45,15 +43,19 @@ func NewOrderSagaHandler(
 // Supported subjects are "payment.succeeded" (decoded as
 // [nats.PaymentSucceeded]) and "payment.failed" (decoded as
 // [nats.PaymentFailed]). Unsupported subjects and malformed JSON payloads
-// terminate delivery with Term.
+// publish a [domain.DLQMessage] and terminate delivery with Term.
 //
 // After service execution, delivery outcomes follow the error classification:
 //   - Successful processing acknowledges the message with Ack.
 //   - Permanent domain errors ([domain.ErrOrderNotFound] and
-//     [domain.ErrInvalidTransition]) terminate delivery with Term.
+//     [domain.ErrInvalidTransition]) publish a [domain.DLQMessage] and
+//     terminate delivery with Term.
 //   - Concurrent processing conflicts ([domain.ErrOrderAlreadyProcessing])
-//     are rescheduled with NakWithDelay for 5 seconds.
-//   - All other failures are rescheduled with NakWithDelay for 10 seconds.
+//     are rescheduled with NakWithDelay for 5 seconds, or published to the
+//     DLQ and terminated with Term once delivery count reaches 5.
+//   - All other failures are rescheduled with NakWithDelay for 10 seconds,
+//     or published to the DLQ and terminated with Term once delivery count
+//     reaches 5.
 func (h *OrderSagaHandler) Handle(msg jetstream.Msg) {
 	ctx, cancel := context.WithTimeout(h.baseCtx, 20*time.Second)
 	defer cancel()
@@ -111,6 +113,10 @@ func (h *OrderSagaHandler) Handle(msg jetstream.Msg) {
 		_ = msg.NakWithDelay(10 * time.Second)
 	}
 }
+
+// publishDLQ builds a [domain.DLQMessage] for the "order-saga" consumer and
+// publishes it via [OrderSagaHandler.dlq], logging errors without blocking
+// message termination.
 func (o *OrderSagaHandler) publishDLQ(ctx context.Context, msg jetstream.Msg, reason string, delivery uint64) {
 	env := domain.DLQMessage{
 		OriginalSubject: msg.Subject(),
@@ -126,6 +132,8 @@ func (o *OrderSagaHandler) publishDLQ(ctx context.Context, msg jetstream.Msg, re
 	}
 }
 
+// flattenHeaders extracts the first value for each JetStream message header,
+// returning nil when no headers are present.
 func flattenHeaders(h jetstream.Msg) map[string]string {
 	if len(h.Headers()) == 0 {
 		return nil

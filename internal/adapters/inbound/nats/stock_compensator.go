@@ -14,8 +14,9 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 )
 
-// StockCompensatorHandler consumes NATS JetStream failure events and triggers
-// stock compensation via [*service.StockCompensatorService].
+// StockCompensatorHandler consumes NATS JetStream failure events, triggers
+// stock compensation via [*service.StockCompensatorService], and publishes
+// unrecoverable failures to a DLQ.
 type StockCompensatorHandler struct {
 	svc     *service.StockCompensatorService
 	dlq     ports.DLQPublisher
@@ -23,19 +24,30 @@ type StockCompensatorHandler struct {
 }
 
 // NewStockCompensatorHandler constructs a [StockCompensatorHandler] wired to
-// svc and the parent context used to derive per-message timeouts.
+// svc, dlq, and the parent context used to derive per-message timeouts.
+//
+// Both svc and ctx are expected to be non-nil; passing a nil service or ctx
+// will panic when handling messages.
 func NewStockCompensatorHandler(svc *service.StockCompensatorService, dlq ports.DLQPublisher, ctx context.Context) *StockCompensatorHandler {
 	return &StockCompensatorHandler{svc: svc, dlq: dlq, baseCtx: ctx}
 }
 
 // Handle processes a single JetStream message containing a serialized
-// [nats.OrderFailed] payload.
+// [nats.OrderFailed] payload with a 20-second timeout derived from
+// [StockCompensatorHandler.baseCtx].
 //
-// Malformed payloads and non-retryable domain errors
-// ([domain.ErrOrderNotFound], [domain.ErrInvalidQuantity],
-// [domain.ErrInvalidStatus]) terminate the message with Term.
-// [domain.ErrOrderAlreadyProcessing] schedules a retry after 5 seconds; other
-// errors are logged and retried after 10 seconds.
+// Delivery outcomes follow the error classification:
+//   - Successful processing acknowledges the message with Ack.
+//   - Malformed payloads and non-retryable domain errors
+//     ([domain.ErrOrderNotFound], [domain.ErrInvalidQuantity], and
+//     [domain.ErrInvalidStatus]) publish a [domain.DLQMessage] and terminate
+//     the message with Term.
+//   - Concurrent processing conflicts ([domain.ErrOrderAlreadyProcessing])
+//     schedule a retry after 5 seconds, or publish to the DLQ and terminate
+//     with Term once delivery count reaches 5.
+//   - All other failures are logged and retried after 10 seconds, or
+//     published to the DLQ and terminated with Term once delivery count
+//     reaches 5.
 func (h *StockCompensatorHandler) Handle(msg jetstream.Msg) {
 	ctx, cancel := context.WithTimeout(h.baseCtx, 20*time.Second)
 	defer cancel()
@@ -78,6 +90,9 @@ func (h *StockCompensatorHandler) Handle(msg jetstream.Msg) {
 	}
 }
 
+// publishDLQ builds a [domain.DLQMessage] for the "stock-comp-worker"
+// consumer and publishes it via [StockCompensatorHandler.dlq], logging errors
+// without blocking message termination.
 func (h *StockCompensatorHandler) publishDLQ(ctx context.Context, msg jetstream.Msg, reason string, delivery uint64) {
 	env := domain.DLQMessage{
 		OriginalSubject: msg.Subject(),

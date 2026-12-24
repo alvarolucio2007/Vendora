@@ -182,6 +182,8 @@ func (p *Publisher) PublishOrderPaid(ctx context.Context, evt domain.OrderPaid) 
 	return nil
 }
 
+// DLQMessage is the JSON wire envelope published to dead letter queue
+// subjects ("dlq." + subject) for unrecoverable JetStream failures.
 type DLQMessage struct {
 	OriginalSubject string            `json:"original_subject"`
 	Consumer        string            `json:"consumer"`
@@ -193,6 +195,13 @@ type DLQMessage struct {
 }
 
 // PublishDLQ implements [ports.DLQPublisher].
+//
+// PublishDLQ serializes env as [DLQMessage] and publishes it to the
+// "dlq." + subject JetStream subject with a deduplication message ID derived
+// from env.Consumer.
+//
+// Returns a wrapped marshaling error if JSON encoding fails, or any error
+// returned by [jetstream.JetStream.Publish].
 func (p *Publisher) PublishDLQ(ctx context.Context, subject string, env domain.DLQMessage) error {
 	message := DLQMessage(env)
 	data, err := json.Marshal(message)
