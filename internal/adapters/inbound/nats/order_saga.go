@@ -4,19 +4,24 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"time"
 
 	"github.com/alvarolucio2007/vendora/internal/adapters/outbound/nats"
 	"github.com/alvarolucio2007/vendora/internal/domain"
+	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
 	"github.com/alvarolucio2007/vendora/internal/service"
 	"github.com/nats-io/nats.go/jetstream"
 )
+
+const maxDeliver = 5
 
 // OrderSagaHandler is the inbound adapter that consumes NATS JetStream
 // payment outcome events and delegates saga progression to
 // [service.OrderSagaService].
 type OrderSagaHandler struct {
 	svc     *service.OrderSagaService
+	dlq     ports.DLQPublisher
 	baseCtx context.Context
 }
 
@@ -25,8 +30,12 @@ type OrderSagaHandler struct {
 //
 // Both svc and ctx are expected to be non-nil; passing a nil service will
 // panic when handling messages.
-func NewOrderSagaHandler(svc *service.OrderSagaService, ctx context.Context) *OrderSagaHandler {
-	return &OrderSagaHandler{svc: svc, baseCtx: ctx}
+func NewOrderSagaHandler(
+	svc *service.OrderSagaService,
+	dlq ports.DLQPublisher,
+	ctx context.Context,
+) *OrderSagaHandler {
+	return &OrderSagaHandler{svc: svc, dlq: dlq, baseCtx: ctx}
 }
 
 // Handle routes a JetStream message by subject, decodes its payload, and
@@ -49,11 +58,18 @@ func (h *OrderSagaHandler) Handle(msg jetstream.Msg) {
 	ctx, cancel := context.WithTimeout(h.baseCtx, 20*time.Second)
 	defer cancel()
 
+	meta, _ := msg.Metadata()
+	delivery := uint64(0)
+	if meta != nil {
+		delivery = meta.NumDelivered
+	}
+
 	var err error
 	switch msg.Subject() {
 	case "payment.succeeded":
 		var wire nats.PaymentSucceeded
 		if uerr := json.Unmarshal(msg.Data(), &wire); uerr != nil {
+			h.publishDLQ(ctx, msg, "invalid payload: "+uerr.Error(), delivery)
 			_ = msg.Term()
 			return
 		}
@@ -61,11 +77,13 @@ func (h *OrderSagaHandler) Handle(msg jetstream.Msg) {
 	case "payment.failed":
 		var wire nats.PaymentFailed
 		if uerr := json.Unmarshal(msg.Data(), &wire); uerr != nil {
+			h.publishDLQ(ctx, msg, "invalid payload: "+uerr.Error(), delivery)
 			_ = msg.Term()
 			return
 		}
 		err = h.svc.PaymentFailed(ctx, wire.OrderID, wire.Reason)
 	default:
+		h.publishDLQ(ctx, msg, "unsupported subject: "+msg.Subject(), delivery)
 		_ = msg.Term()
 		return
 	}
@@ -73,11 +91,50 @@ func (h *OrderSagaHandler) Handle(msg jetstream.Msg) {
 	switch {
 	case err == nil:
 		_ = msg.Ack()
-	case errors.Is(err, domain.ErrOrderNotFound), errors.Is(err, domain.ErrInvalidTransition):
+	case errors.Is(err, domain.ErrOrderNotFound),
+		errors.Is(err, domain.ErrInvalidTransition):
+		h.publishDLQ(ctx, msg, err.Error(), delivery)
 		_ = msg.Term()
 	case errors.Is(err, domain.ErrOrderAlreadyProcessing):
+		if delivery >= 5 {
+			h.publishDLQ(ctx, msg, "max deliveries exceeded: "+err.Error(), delivery)
+			_ = msg.Term()
+			return
+		}
 		_ = msg.NakWithDelay(5 * time.Second)
 	default:
+		if delivery >= 5 {
+			h.publishDLQ(ctx, msg, "max deliveries exceeded: "+err.Error(), delivery)
+			_ = msg.Term()
+			return
+		}
 		_ = msg.NakWithDelay(10 * time.Second)
 	}
+}
+func (o *OrderSagaHandler) publishDLQ(ctx context.Context, msg jetstream.Msg, reason string, delivery uint64) {
+	env := domain.DLQMessage{
+		OriginalSubject: msg.Subject(),
+		Consumer:        "order-saga",
+		Reason:          reason,
+		DeliveryCount:   delivery,
+		FailedAt:        time.Now().UTC(),
+		Payload:         json.RawMessage(msg.Data()),
+		Headers:         flattenHeaders(msg),
+	}
+	if err := o.dlq.PublishDLQ(ctx, msg.Subject(), env); err != nil {
+		log.Printf("order-worker: dlq publish failed: %v", err)
+	}
+}
+
+func flattenHeaders(h jetstream.Msg) map[string]string {
+	if len(h.Headers()) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(h.Headers()))
+	for k, vals := range h.Headers() {
+		if len(vals) > 0 {
+			out[k] = vals[0]
+		}
+	}
+	return out
 }
