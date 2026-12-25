@@ -57,6 +57,20 @@ func main() {
 		log.Fatalf("error while ensuring NATS jetstream %v", err)
 	}
 	defer func() { nats.Close() }()
+	otelAddr := os.Getenv("OTEL_ENDPOINT")
+	if otelAddr == "" {
+		otelAddr = "localhost:4317"
+	}
+	tp, err := platform.InitTracer(context.Background(), otelAddr, "vendora-api")
+	if err != nil {
+		log.Println("failed to initialize tracer", "error", err)
+		os.Exit(1)
+	}
+	defer func() {
+		if err := tp.Shutdown(context.Background()); err != nil {
+			log.Println("failed to shutdown tracer", "error", err)
+		}
+	}()
 	log.Println("trying to start server")
 	addr := os.Getenv("SERVER_ADDR")
 	app, err := app.New(db, mColl, jetstream, symmetricKey)
