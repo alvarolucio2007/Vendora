@@ -6,7 +6,6 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/alvarolucio2007/vendora/internal/domain"
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -52,7 +51,6 @@ func (g *FakeGateway) Charge(ctx context.Context, orderID uuid.UUID, amountCents
 	defer span.End()
 
 	g.SetDelay(250 * time.Millisecond)
-	g.FailNext(orderID, domain.ErrInvalidStatus)
 	if g.delay > 0 {
 		select {
 		case <-time.After(g.delay):
