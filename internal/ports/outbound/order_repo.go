@@ -109,4 +109,6 @@ type OrderRepository interface {
 	//
 	// Returns an error if the query fails or if ctx is done.
 	FindStaleProcessingOrders(ctx context.Context, updatedBefore time.Time, limit int) ([]domain.Order, error)
+
+	FindStalePendingOrders(ctx context.Context, updatedBefore time.Time, limit int) ([]domain.Order, error)
 }
