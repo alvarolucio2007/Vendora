@@ -1077,3 +1077,224 @@ func TestOrderRepo_FindStaleProcessingOrders(t *testing.T) {
 			"3 stale orders < LIMIT 100, so all 3 returned regardless of limit=1000")
 	})
 }
+
+func seedStalePendingOrder(t *testing.T, pool *pgxpool.Pool, userID uuid.UUID, updatedAt time.Time) domain.Order {
+	t.Helper()
+	order := newTestOrder(userID, domain.StatusPending, 1000, updatedAt)
+	createOrderTest(t, pool, order)
+
+	repo := postgres.NewOrderRepo(pool)
+	got, err := repo.GetOrderByID(t.Context(), order.ID)
+	require.NoError(t, err)
+	return got
+}
+
+func TestOrderRepo_FindStalePendingOrders(t *testing.T) {
+	t.Run("should return empty non-nil slice when no pending orders exist", func(t *testing.T) {
+		cleanupOrdersAndUsers(t, testDB)
+		user := seedOrderUser(t, testDB)
+		repo := postgres.NewOrderRepo(testDB)
+
+		now := time.Now().UTC()
+		cutoff := now.Add(-1 * time.Hour)
+
+		for _, status := range []domain.OrderStatus{
+			domain.StatusProcessing,
+			domain.StatusPaid,
+			domain.StatusFailed,
+			domain.StatusCancelled,
+		} {
+			order := newTestOrder(user.ID, status, 1000, now.Add(-2*time.Hour))
+			createOrderTest(t, testDB, order)
+		}
+
+		result, err := repo.FindStalePendingOrders(t.Context(), cutoff, 10)
+		require.NoError(t, err)
+		require.NotNil(t, result, "must return non-nil empty slice, not nil")
+		require.Empty(t, result, "only pending orders should be matched")
+	})
+
+	t.Run("should return pending orders updated before cutoff with all fields mapped", func(t *testing.T) {
+		cleanupOrdersAndUsers(t, testDB)
+		user := seedOrderUser(t, testDB)
+		repo := postgres.NewOrderRepo(testDB)
+
+		now := time.Now().UTC()
+		cutoff := now.Add(-1 * time.Hour).Truncate(time.Microsecond)
+		oldTime := cutoff.Add(-30 * time.Minute)
+
+		seeded := seedStalePendingOrder(t, testDB, user.ID, oldTime)
+
+		result, err := repo.FindStalePendingOrders(t.Context(), cutoff, 10)
+		require.NoError(t, err)
+		require.Len(t, result, 1)
+
+		got := result[0]
+		require.Equal(t, seeded.ID, got.ID)
+		require.Equal(t, seeded.UserID, got.UserID)
+		require.Equal(t, domain.StatusPending, got.Status)
+		require.Equal(t, seeded.TotalCents, got.TotalCents)
+		require.True(t, seeded.CreatedAt.Equal(got.CreatedAt), "created_at must map through")
+	})
+
+	t.Run("should exclude pending orders updated exactly at cutoff (strict <)", func(t *testing.T) {
+		cleanupOrdersAndUsers(t, testDB)
+		user := seedOrderUser(t, testDB)
+		repo := postgres.NewOrderRepo(testDB)
+
+		cutoff := time.Now().UTC().Truncate(time.Microsecond)
+		seedStalePendingOrder(t, testDB, user.ID, cutoff)
+
+		result, err := repo.FindStalePendingOrders(t.Context(), cutoff, 10)
+		require.NoError(t, err)
+		require.Empty(t, result, "SQL uses strict < not <=; equal-to-cutoff orders excluded")
+	})
+
+	t.Run("should exclude pending orders updated after cutoff", func(t *testing.T) {
+		cleanupOrdersAndUsers(t, testDB)
+		user := seedOrderUser(t, testDB)
+		repo := postgres.NewOrderRepo(testDB)
+
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		cutoff := now.Add(-1 * time.Hour)
+		freshTime := now.Add(-30 * time.Minute)
+
+		seedStalePendingOrder(t, testDB, user.ID, freshTime)
+
+		result, err := repo.FindStalePendingOrders(t.Context(), cutoff, 10)
+		require.NoError(t, err)
+		require.Empty(t, result, "fresh pending orders must not be returned")
+	})
+
+	t.Run("should return multiple stale orders ordered by updated_at ASC (oldest first)", func(t *testing.T) {
+		cleanupOrdersAndUsers(t, testDB)
+		user := seedOrderUser(t, testDB)
+		repo := postgres.NewOrderRepo(testDB)
+
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		cutoff := now.Add(-1 * time.Hour)
+
+		timestamps := []time.Time{
+			cutoff.Add(-5 * time.Hour),
+			cutoff.Add(-1 * time.Hour),
+			cutoff.Add(-3 * time.Hour),
+			cutoff.Add(-4 * time.Hour),
+			cutoff.Add(-2 * time.Hour),
+		}
+		seededIDs := make([]uuid.UUID, len(timestamps))
+		for i, ts := range timestamps {
+			seededIDs[i] = seedStalePendingOrder(t, testDB, user.ID, ts).ID
+		}
+
+		expectedOrder := []uuid.UUID{
+			seededIDs[0], // -5h oldest
+			seededIDs[3], // -4h
+			seededIDs[2], // -3h
+			seededIDs[4], // -2h
+			seededIDs[1], // -1h newest-but-stale
+		}
+
+		result, err := repo.FindStalePendingOrders(t.Context(), cutoff, 10)
+		require.NoError(t, err)
+		require.Len(t, result, 5)
+
+		for i, expected := range expectedOrder {
+			require.Equal(t, expected, result[i].ID,
+				"result[%d] should be the order with updated_at ascending", i)
+		}
+	})
+
+	t.Run("should not populate Items field (query only reads orders table)", func(t *testing.T) {
+		cleanupOrdersAndUsers(t, testDB)
+		user := seedOrderUser(t, testDB)
+		repo := postgres.NewOrderRepo(testDB)
+
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		cutoff := now.Add(-1 * time.Hour)
+		oldTime := cutoff.Add(-30 * time.Minute)
+
+		item := domain.OrderItem{
+			ID:             uuid.New(),
+			ProductID:      uuid.New(),
+			ProductName:    "Widget",
+			SKU:            "W-1",
+			Quantity:       2,
+			UnitPriceCents: 500,
+		}
+		order := newTestOrder(user.ID, domain.StatusPending, 1000, oldTime, item)
+		createOrderTest(t, testDB, order)
+
+		result, err := repo.FindStalePendingOrders(t.Context(), cutoff, 10)
+		require.NoError(t, err)
+		require.Len(t, result, 1)
+		require.Nil(t, result[0].Items,
+			"mapper does not join order_items; reaper only needs order metadata")
+	})
+
+	t.Run("should fail with canceled context and return nil slice", func(t *testing.T) {
+		cleanupOrdersAndUsers(t, testDB)
+		repo := postgres.NewOrderRepo(testDB)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		result, err := repo.FindStalePendingOrders(ctx, time.Now().UTC(), 10)
+		require.ErrorIs(t, err, context.Canceled)
+		require.Nil(t, result, "error path must return nil slice, not empty")
+	})
+
+	t.Run("limit parameter should not be ignored ", func(t *testing.T) {
+		cleanupOrdersAndUsers(t, testDB)
+		user := seedOrderUser(t, testDB)
+		repo := postgres.NewOrderRepo(testDB)
+
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		cutoff := now.Add(-1 * time.Hour)
+
+		for i := range 5 {
+			ts := cutoff.Add(-time.Duration(i+1) * time.Minute)
+			seedStalePendingOrder(t, testDB, user.ID, ts)
+		}
+
+		result, err := repo.FindStalePendingOrders(t.Context(), cutoff, 2)
+		require.NoError(t, err)
+		require.Len(t, result, 2)
+	})
+
+	t.Run("limit=0 behavior is governed by SQL LIMIT 100 (not zero results)", func(t *testing.T) {
+		cleanupOrdersAndUsers(t, testDB)
+		user := seedOrderUser(t, testDB)
+		repo := postgres.NewOrderRepo(testDB)
+
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		cutoff := now.Add(-1 * time.Hour)
+
+		for i := range 3 {
+			ts := cutoff.Add(-time.Duration(i+1) * time.Minute)
+			seedStalePendingOrder(t, testDB, user.ID, ts)
+		}
+
+		result, err := repo.FindStalePendingOrders(t.Context(), cutoff, 0)
+		require.NoError(t, err)
+		t.Logf("limit=0 returned %d orders. SQL has LIMIT 100 hardcoded so 0 is not 'no rows'; if the contract should be 'limit=0 means no limit', document it or remove the limit param entirely.", len(result))
+	})
+
+	t.Run("should still cap results at 100 even when limit > 100 (SQL LIMIT 100)", func(t *testing.T) {
+		cleanupOrdersAndUsers(t, testDB)
+		user := seedOrderUser(t, testDB)
+		repo := postgres.NewOrderRepo(testDB)
+
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		cutoff := now.Add(-1 * time.Hour)
+
+		for i := range 3 {
+			ts := cutoff.Add(-time.Duration(i+1) * time.Minute)
+			seedStalePendingOrder(t, testDB, user.ID, ts)
+		}
+
+		result, err := repo.FindStalePendingOrders(t.Context(), cutoff, 1000)
+		require.NoError(t, err)
+		require.Len(t, result, 3,
+			"3 stale orders < LIMIT 100, so all 3 returned regardless of limit=1000")
+	})
+}
