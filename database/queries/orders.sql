@@ -43,3 +43,10 @@ WHERE status = 'processing'
   AND updated_at < $1
 ORDER BY updated_at ASC
 LIMIT $2;
+
+-- name: FindStalePendingOrders :many
+SELECT * FROM orders
+WHERE status = 'pending'
+  AND created_at < $1
+ORDER BY created_at ASC
+LIMIT $2;
