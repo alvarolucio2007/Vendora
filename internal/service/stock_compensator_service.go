@@ -9,6 +9,9 @@ import (
 
 	"github.com/alvarolucio2007/vendora/internal/domain"
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // StockCompensatorService restores reserved product stock for failed or
@@ -38,10 +41,24 @@ func NewStockCompensatorService(order ports.OrderRepository, product ports.Produ
 // skips the item and leaves stock unrestored. Partial failures across
 // multi-item orders also abort immediately and return the first error.
 func (s *StockCompensatorService) Compensate(ctx context.Context, orderID uuid.UUID, reason string) error {
+	ctx, span := tracer.Start(ctx, "StockCompensatorService.Compensate",
+		trace.WithAttributes(
+			attribute.String("order.id", orderID.String()),
+			attribute.String("order.failure_reason", reason),
+		),
+	)
+	defer span.End()
+
 	order, err := s.orderRepo.GetOrderByID(ctx, orderID)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return err
 	}
+	span.SetAttributes(
+		attribute.String("order.status", order.Status.String()),
+		attribute.Int("order.items_count", len(order.Items)),
+	)
 
 	switch order.Status {
 	case domain.StatusFailed, domain.StatusCancelled:
@@ -51,13 +68,18 @@ func (s *StockCompensatorService) Compensate(ctx context.Context, orderID uuid.U
 	case domain.StatusProcessing, domain.StatusPending:
 		return domain.ErrOrderAlreadyProcessing
 	default:
-		return domain.ErrInvalidStatus
+		err := domain.ErrInvalidStatus
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return err
 	}
 
 	now := time.Now().UTC()
 	for _, item := range order.Items {
 		inserted, err := s.releaseRepo.InsertIfAbsent(ctx, orderID, item.ProductID, now)
 		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			return err
 		}
 		if !inserted {
@@ -67,8 +89,10 @@ func (s *StockCompensatorService) Compensate(ctx context.Context, orderID uuid.U
 			// FIXME: if there are multiple products inside an order and IncrementStock fails inside one of them, stock is not compensated properly
 			// IDK how to do this lol
 			if errors.Is(err, domain.ErrProductNotFound) {
-				return errors.Join(err, domain.ErrNotFound)
+				err = errors.Join(err, domain.ErrNotFound)
 			}
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			return err
 		}
 	}

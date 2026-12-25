@@ -16,9 +16,14 @@ import (
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 var _ ports.ProductRepository = (*ProductRepo)(nil)
+var tracer = otel.Tracer("vendora/internal/outbound/mongo")
 
 // ProductDocument is the MongoDB representation of a [domain.Product].
 //
@@ -74,6 +79,11 @@ func NewProductRepo(coll *mongox.Collection[ProductDocument]) *ProductRepo {
 func (p *ProductRepo) Create(ctx context.Context, product domain.Product) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.MongoQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "ProductRepo.Create",
+		trace.WithAttributes(attribute.String("product.id", product.ID.String())),
+	)
+	defer span.End()
+
 	doc := &ProductDocument{
 		ID:           product.ID.String(),
 		Name:         product.Name,
@@ -90,6 +100,8 @@ func (p *ProductRepo) Create(ctx context.Context, product domain.Product) error 
 		if mongo.IsDuplicateKeyError(err) {
 			return domain.ErrProductAlreadyExists
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return err
 	}
 	return nil
@@ -105,10 +117,17 @@ func (p *ProductRepo) Create(ctx context.Context, product domain.Product) error 
 func (p *ProductRepo) Delete(ctx context.Context, productID uuid.UUID) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.MongoQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "ProductRepo.Delete",
+		trace.WithAttributes(attribute.String("product.id", productID.String())),
+	)
+	defer span.End()
+
 	res, err := p.coll.Deleter().
 		Filter(query.Eq("_id", productID.String())).
 		DeleteOne(ctx)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return err
 	}
 	if res.DeletedCount == 0 {
@@ -133,6 +152,14 @@ func (p *ProductRepo) Delete(ctx context.Context, productID uuid.UUID) error {
 func (p *ProductRepo) ListAll(ctx context.Context, limit int64, offset int64) ([]domain.Product, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.MongoQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "ProductRepo.ListAll",
+		trace.WithAttributes(
+			attribute.Int64("db.limit", limit),
+			attribute.Int64("db.offset", offset),
+		),
+	)
+	defer span.End()
+
 	opts := options.Find().
 		SetLimit(limit).
 		SetSkip(offset).
@@ -141,12 +168,16 @@ func (p *ProductRepo) ListAll(ctx context.Context, limit int64, offset int64) ([
 		Filter(bson.D{}).
 		Find(ctx, opts)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return nil, err
 	}
 	items := make([]domain.Product, 0, len(res))
 	for _, doc := range res {
 		product, err := toDomain(*doc)
 		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			return nil, err
 		}
 		items = append(items, product)
@@ -168,6 +199,11 @@ func (p *ProductRepo) ListAll(ctx context.Context, limit int64, offset int64) ([
 func (p *ProductRepo) ListByName(ctx context.Context, name string) ([]domain.Product, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.MongoQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "ProductRepo.ListByName",
+		trace.WithAttributes(attribute.String("product.name_query", name)),
+	)
+	defer span.End()
+
 	if name == "" {
 		return []domain.Product{}, nil
 	}
@@ -175,6 +211,8 @@ func (p *ProductRepo) ListByName(ctx context.Context, name string) ([]domain.Pro
 		Filter(query.RegexOptions("name", ".*"+name+".*", "i")).
 		Find(ctx)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return nil, err
 	}
 	if len(res) == 0 {
@@ -184,6 +222,8 @@ func (p *ProductRepo) ListByName(ctx context.Context, name string) ([]domain.Pro
 	for _, doc := range res {
 		product, err := toDomain(*doc)
 		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			return nil, err
 		}
 		items = append(items, product)
@@ -202,6 +242,11 @@ func (p *ProductRepo) ListByName(ctx context.Context, name string) ([]domain.Pro
 func (p *ProductRepo) ReadByID(ctx context.Context, productID uuid.UUID) (domain.Product, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.MongoQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "ProductRepo.ReadByID",
+		trace.WithAttributes(attribute.String("product.id", productID.String())),
+	)
+	defer span.End()
+
 	res, err := p.coll.Finder().
 		Filter(query.Eq("_id", productID.String())).
 		FindOne(ctx)
@@ -209,10 +254,14 @@ func (p *ProductRepo) ReadByID(ctx context.Context, productID uuid.UUID) (domain
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			return domain.Product{}, domain.ErrProductNotFound
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return domain.Product{}, err
 	}
 	product, err := toDomain(*res)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return domain.Product{}, err
 	}
 	return product, nil
@@ -233,6 +282,14 @@ func (p *ProductRepo) ReadByID(ctx context.Context, productID uuid.UUID) (domain
 func (p *ProductRepo) Update(ctx context.Context, product domain.Product) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.MongoQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "ProductRepo.Update",
+		trace.WithAttributes(
+			attribute.String("product.id", product.ID.String()),
+			attribute.Int64("product.version", product.Version),
+		),
+	)
+	defer span.End()
+
 	upd := update.NewBuilder().
 		Set("name", product.Name).
 		Set("description", product.Description).
@@ -251,6 +308,8 @@ func (p *ProductRepo) Update(ctx context.Context, product domain.Product) error 
 		Updates(upd).
 		UpdateOne(ctx)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return err
 	}
 	if res.MatchedCount == 0 {
@@ -261,6 +320,8 @@ func (p *ProductRepo) Update(ctx context.Context, product domain.Product) error 
 			return domain.ErrProductNotFound
 		}
 		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			return err
 		}
 		return domain.ErrProductVersionConflict
@@ -303,6 +364,13 @@ func toDomain(doc ProductDocument) (domain.Product, error) {
 func (p *ProductRepo) DecrementStock(ctx context.Context, productID uuid.UUID, qty int64) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.MongoQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "ProductRepo.DecrementStock",
+		trace.WithAttributes(
+			attribute.String("product.id", productID.String()),
+			attribute.Int64("product.qty", qty),
+		),
+	)
+	defer span.End()
 
 	if qty <= 0 {
 		return domain.ErrInvalidQuantity
@@ -319,6 +387,8 @@ func (p *ProductRepo) DecrementStock(ctx context.Context, productID uuid.UUID, q
 			Build()).
 		UpdateOne(ctx)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return err
 	}
 	if res.MatchedCount > 0 {
@@ -330,6 +400,8 @@ func (p *ProductRepo) DecrementStock(ctx context.Context, productID uuid.UUID, q
 		return domain.ErrProductNotFound
 	}
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return err
 	}
 	return domain.ErrInsufficientStock
@@ -346,6 +418,14 @@ func (p *ProductRepo) DecrementStock(ctx context.Context, productID uuid.UUID, q
 func (p *ProductRepo) IncrementStock(ctx context.Context, productID uuid.UUID, qty int64) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.MongoQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "ProductRepo.IncrementStock",
+		trace.WithAttributes(
+			attribute.String("product.id", productID.String()),
+			attribute.Int64("product.qty", qty),
+		),
+	)
+	defer span.End()
+
 	if qty <= 0 {
 		return domain.ErrInvalidQuantity
 	}
@@ -357,6 +437,8 @@ func (p *ProductRepo) IncrementStock(ctx context.Context, productID uuid.UUID, q
 			Build()).
 		UpdateOne(ctx)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return err
 	}
 	if res.MatchedCount == 0 {

@@ -9,6 +9,9 @@ import (
 
 	"github.com/alvarolucio2007/vendora/internal/domain"
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // PaymentService orchestrates payment processing for orders using
@@ -63,20 +66,38 @@ func NewPaymentService(order ports.OrderRepository, payment ports.PaymentReposit
 // Returns any error from the underlying repository, gateway, or publisher
 // ports.
 func (s *PaymentService) Process(ctx context.Context, orderID uuid.UUID) error {
+	ctx, span := tracer.Start(ctx, "PaymentService.Process",
+		trace.WithAttributes(attribute.String("order.id", orderID.String())),
+	)
+	defer span.End()
+
 	order, err := s.orderRepo.GetOrderByID(ctx, orderID)
 	if err != nil {
+		if !errors.Is(err, domain.ErrOrderNotFound) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
 		return err
 	}
+	span.SetAttributes(
+		attribute.String("order.status", order.Status.String()),
+		attribute.Int64("payment.amount_cents", order.TotalCents),
+	)
 
 	switch order.Status {
 	case domain.StatusPaid, domain.StatusFailed, domain.StatusCancelled:
 		return nil
 	case domain.StatusPending:
 		if !domain.StatusPending.CanTransitionTo(domain.StatusProcessing) {
-			return domain.ErrInvalidTransition
+			err := domain.ErrInvalidTransition
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+			return err
 		}
 		won, err := s.orderRepo.TransitionOrderStatus(ctx, orderID, domain.StatusPending, domain.StatusProcessing, time.Now().UTC())
 		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			return err
 		}
 		if !won {
@@ -84,42 +105,76 @@ func (s *PaymentService) Process(ctx context.Context, orderID uuid.UUID) error {
 		}
 	case domain.StatusProcessing:
 	default:
-		return domain.ErrUnexpectedOrderStatus
+		err := domain.ErrUnexpectedOrderStatus
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return err
 	}
 
 	attempt := domain.NewPendingPaymentAttempt(orderID, order.TotalCents)
 	attempt, err = s.paymentRepo.UpsertPending(ctx, attempt)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return err
 	}
+	span.SetAttributes(
+		attribute.String("payment.attempt_id", attempt.ID.String()),
+		attribute.String("payment.attempt_status", attempt.Status.String()),
+	)
 
 	switch attempt.Status {
 	case domain.PaymentAttemptSucceeded:
-		return s.publisher.PublishPaymentSucceeded(ctx, domain.PaymentSucceeded{
+		if err := s.publisher.PublishPaymentSucceeded(ctx, domain.PaymentSucceeded{
 			OrderID: orderID, ChargeID: attempt.GatewayChargeID,
-		})
+		}); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+			return err
+		}
+		return nil
 	case domain.PaymentAttemptFailed:
-		return s.publisher.PublishPaymentFailed(ctx, domain.PaymentFailed{
+		if err := s.publisher.PublishPaymentFailed(ctx, domain.PaymentFailed{
 			OrderID: orderID, Reason: attempt.FailureReason,
-		})
+		}); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+			return err
+		}
+		return nil
 	}
 	chargeID, err := s.gateway.Charge(ctx, orderID, attempt.AmountCents, attempt.IdempotencyKey)
 	if err != nil {
 		if _, mErr := s.paymentRepo.MarkFailed(ctx, attempt.ID, err.Error(), time.Now().UTC()); mErr != nil {
-			return errors.Join(
+			joined := errors.Join(
 				fmt.Errorf("payment: gateway charge: %w", err),
 				fmt.Errorf("payment: mark failed: %w", mErr),
 			)
+			span.RecordError(joined)
+			span.SetStatus(codes.Error, joined.Error())
+			return joined
 		}
-		return s.publisher.PublishPaymentFailed(ctx, domain.PaymentFailed{
+		if err := s.publisher.PublishPaymentFailed(ctx, domain.PaymentFailed{
 			OrderID: orderID, Reason: err.Error(),
-		})
+		}); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+			return err
+		}
+		return nil
 	}
 
 	if _, err := s.paymentRepo.MarkSucceeded(ctx, attempt.ID, chargeID, time.Now().UTC()); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return err
 	}
-	return s.publisher.PublishPaymentSucceeded(ctx, domain.PaymentSucceeded{
+	if err := s.publisher.PublishPaymentSucceeded(ctx, domain.PaymentSucceeded{
 		OrderID: orderID, ChargeID: chargeID,
-	})
+	}); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return err
+	}
+	return nil
 }

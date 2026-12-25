@@ -6,10 +6,16 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/alvarolucio2007/vendora/internal/domain"
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 var _ ports.PaymentGateway = (*FakeGateway)(nil)
+var tracer = otel.Tracer("vendora/internal/outbound/payment")
 
 // FakeGateway is an in-memory [ports.PaymentGateway] implementation for
 // testing and local development.
@@ -36,12 +42,25 @@ func NewFakeGateway() *FakeGateway {
 // configured failure error, or a newly generated charge identifier keyed by
 // idempotencyKey.
 func (g *FakeGateway) Charge(ctx context.Context, orderID uuid.UUID, amountCents int64, idempotencyKey uuid.UUID) (string, error) {
-	g.SetDelay(5 * time.Second)
+	ctx, span := tracer.Start(ctx, "FakeGateway.Charge",
+		trace.WithAttributes(
+			attribute.String("order.id", orderID.String()),
+			attribute.Int64("payment.amount_cents", amountCents),
+			attribute.String("payment.idempotency_key", idempotencyKey.String()),
+		),
+	)
+	defer span.End()
+
+	g.SetDelay(250 * time.Millisecond)
+	g.FailNext(orderID, domain.ErrInvalidStatus)
 	if g.delay > 0 {
 		select {
 		case <-time.After(g.delay):
 		case <-ctx.Done():
-			return "", ctx.Err()
+			err := ctx.Err()
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+			return "", err
 		}
 	}
 
@@ -49,15 +68,22 @@ func (g *FakeGateway) Charge(ctx context.Context, orderID uuid.UUID, amountCents
 	defer g.mu.Unlock()
 
 	if chargeID, ok := g.charges[idempotencyKey]; ok {
+		span.SetAttributes(attribute.Bool("payment.idempotent_hit", true))
 		return chargeID, nil
 	}
 
 	if err, ok := g.failKeys[idempotencyKey]; ok {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return "", err
 	}
 
 	chargeID := "ch_" + uuid.New().String()
 	g.charges[idempotencyKey] = chargeID
+	span.SetAttributes(
+		attribute.Bool("payment.idempotent_hit", false),
+		attribute.String("payment.charge_id", chargeID),
+	)
 	return chargeID, nil
 }
 

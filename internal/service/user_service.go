@@ -11,7 +11,13 @@ import (
 
 	"github.com/alvarolucio2007/vendora/internal/domain"
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
+
+var tracer = otel.Tracer("vendora/internal/service")
 
 // DerefOrZero dereferences ptr when non-nil and returns the zero value of T
 // otherwise.
@@ -81,6 +87,9 @@ type CreateUserPayload struct {
 // Can return an error if hashing fails or if the persistence layer rejects
 // the insert for any other reason.
 func (s *UserService) CreateNewUser(ctx context.Context, payload CreateUserPayload) (string, error) {
+	ctx, span := tracer.Start(ctx, "UserService.CreateNewUser")
+	defer span.End()
+
 	cpf, err := domain.ParseCPF(payload.CPF)
 	if err != nil {
 		return "", err
@@ -90,6 +99,8 @@ func (s *UserService) CreateNewUser(ctx context.Context, payload CreateUserPaylo
 		return "", err
 	}
 	id := uuid.NewV7()
+	span.SetAttributes(attribute.String("user.id", id.String()))
+
 	user := domain.User{
 		ID:        id,
 		Name:      payload.Name,
@@ -99,10 +110,16 @@ func (s *UserService) CreateNewUser(ctx context.Context, payload CreateUserPaylo
 	}
 	hash, err := s.hasher.Hash(payload.Password)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return "", err
 	}
 	user.PasswordHash = []byte(hash)
 	if err := s.repo.Create(ctx, user); err != nil {
+		if !errors.Is(err, domain.ErrEmailAlreadyExists) && !errors.Is(err, domain.ErrCPFAlreadyExists) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
 		return "", err
 	}
 	return id.String(), nil
@@ -123,12 +140,19 @@ type UserResponse struct {
 // Returns an error from [domain.ParseEmail] for an invalid address or an error
 // from the repository if the user cannot be loaded.
 func (s *UserService) GetByEmail(ctx context.Context, email string) (UserResponse, error) {
+	ctx, span := tracer.Start(ctx, "UserService.GetByEmail")
+	defer span.End()
+
 	verifiedEmail, err := domain.ParseEmail(email)
 	if err != nil {
 		return UserResponse{}, err
 	}
 	user, err := s.repo.GetByEmail(ctx, verifiedEmail.String())
 	if err != nil {
+		if !errors.Is(err, domain.ErrNotFound) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
 		return UserResponse{}, err
 	}
 	return UserResponse{ID: user.ID, Name: user.Name, CPF: user.CPF.String(), Email: user.Email.String()}, nil
@@ -140,8 +164,17 @@ func (s *UserService) GetByEmail(ctx context.Context, email string) (UserRespons
 //
 // Can return other errors from the repository layer.
 func (s *UserService) GetByID(ctx context.Context, id uuid.UUID) (UserResponse, error) {
+	ctx, span := tracer.Start(ctx, "UserService.GetByID",
+		trace.WithAttributes(attribute.String("user.id", id.String())),
+	)
+	defer span.End()
+
 	user, err := s.repo.GetByID(ctx, id)
 	if err != nil {
+		if !errors.Is(err, domain.ErrNotFound) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
 		return UserResponse{}, err
 	}
 	return UserResponse{ID: user.ID, Name: user.Name, CPF: user.CPF.String(), Email: user.Email.String()}, nil
@@ -186,6 +219,11 @@ type UpdateUserPayload struct {
 // Can return an error if hashing fails or if the persistence layer rejects
 // the update for any other reason.
 func (s *UserService) UpdateUser(ctx context.Context, payload UpdateUserPayload) error {
+	ctx, span := tracer.Start(ctx, "UserService.UpdateUser",
+		trace.WithAttributes(attribute.String("user.id", payload.ID.String())),
+	)
+	defer span.End()
+
 	now := time.Now()
 	user := domain.User{ID: payload.ID, UpdatedAt: &now}
 	if normalizedName := DerefOrZero(payload.Name); normalizedName != "" {
@@ -209,11 +247,17 @@ func (s *UserService) UpdateUser(ctx context.Context, payload UpdateUserPayload)
 	if normalizedPassword := DerefOrZero(payload.Password); normalizedPassword != "" {
 		passHash, err := s.hasher.Hash(normalizedPassword)
 		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			return err
 		}
 		user.PasswordHash = []byte(passHash)
 	}
 	if err := s.repo.Update(ctx, user); err != nil {
+		if !errors.Is(err, domain.ErrEmailAlreadyExists) && !errors.Is(err, domain.ErrCPFAlreadyExists) && !errors.Is(err, domain.ErrInvalidName) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
 		return err
 	}
 	return nil
@@ -228,7 +272,14 @@ func (s *UserService) UpdateUser(ctx context.Context, payload UpdateUserPayload)
 // because of a referential constraint such as existing orders) or for any
 // other persistence-layer reason.
 func (s *UserService) DeleteUser(ctx context.Context, id uuid.UUID) error {
+	ctx, span := tracer.Start(ctx, "UserService.DeleteUser",
+		trace.WithAttributes(attribute.String("user.id", id.String())),
+	)
+	defer span.End()
+
 	if err := s.repo.Delete(ctx, id); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return err
 	}
 	return nil
@@ -252,6 +303,9 @@ func (s *UserService) DeleteUser(ctx context.Context, id uuid.UUID) error {
 // or if token generation fails. These errors are not masked because they
 // indicate an infrastructure problem, not an invalid credential.
 func (s *UserService) VerifyUser(ctx context.Context, email, password string) (string, error) {
+	ctx, span := tracer.Start(ctx, "UserService.VerifyUser")
+	defer span.End()
+
 	parsedEmail, err := domain.ParseEmail(email)
 	if err != nil {
 		return "", err
@@ -261,22 +315,35 @@ func (s *UserService) VerifyUser(ctx context.Context, email, password string) (s
 		if errors.Is(err, domain.ErrNotFound) {
 			return "", domain.ErrInvalidCredentials
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return "", err
 	}
+	span.SetAttributes(attribute.String("user.id", user.ID.String()))
+
 	isSame, err := s.hasher.Check(password, string(user.PasswordHash))
 	if err != nil {
-		return "", fmt.Errorf("service: check password: %w", err)
+		err = fmt.Errorf("service: check password: %w", err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return "", err
 	}
 	if !isSame {
 		return "", domain.ErrInvalidCredentials
 	}
 	claims, err := ports.NewClaims(email, user.ID, 24*time.Hour)
 	if err != nil {
-		return "", fmt.Errorf("service: create claims: %w", err)
+		err = fmt.Errorf("service: create claims: %w", err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return "", err
 	}
 	token, err := s.auth.CreateToken(claims)
 	if err != nil {
-		return "", fmt.Errorf("service: create token: %w", err)
+		err = fmt.Errorf("service: create token: %w", err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return "", err
 	}
 	return token, nil
 }

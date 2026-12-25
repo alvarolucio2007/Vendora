@@ -11,9 +11,12 @@ import (
 	"github.com/alvarolucio2007/vendora/internal/domain"
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
 	"github.com/alvarolucio2007/vendora/internal/service"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
 )
 
 var _ oapi.StrictServerInterface = (*ServerHandler)(nil)
+var tracer = otel.Tracer("vendora/internal/inbound/http")
 
 // ServerHandler implements the generated strict HTTP API by delegating user
 // and order operations to the application services.
@@ -32,6 +35,8 @@ func NewServerHandler(userService service.UserService, orderService service.Orde
 
 // AddProduct implements [oapi.StrictServerInterface].
 func (s *ServerHandler) AddProduct(ctx context.Context, request oapi.AddProductRequestObject) (oapi.AddProductResponseObject, error) {
+	ctx, span := tracer.Start(ctx, "ServerHandler.AddProduct")
+	defer span.End()
 	payload := service.CreateProductPayload{
 		Name:         request.Body.Name,
 		Description:  request.Body.Description,
@@ -50,6 +55,8 @@ func (s *ServerHandler) AddProduct(ctx context.Context, request oapi.AddProductR
 		if errors.Is(err, domain.ErrProductAlreadyExists) {
 			return oapi.AddProduct409JSONResponse{Error: err.Error()}, nil
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return oapi.AddProduct500JSONResponse{Error: err.Error()}, nil
 	}
 	return oapi.AddProduct201JSONResponse(uuid.String()), nil
@@ -57,6 +64,8 @@ func (s *ServerHandler) AddProduct(ctx context.Context, request oapi.AddProductR
 
 // DeleteProduct implements [oapi.StrictServerInterface].
 func (s *ServerHandler) DeleteProduct(ctx context.Context, request oapi.DeleteProductRequestObject) (oapi.DeleteProductResponseObject, error) {
+	ctx, span := tracer.Start(ctx, "ServerHandler.DeleteProduct")
+	defer span.End()
 	uuid, err := uuid.Parse(request.Id)
 	if err != nil {
 		return oapi.DeleteProduct400JSONResponse{Error: err.Error()}, nil
@@ -65,6 +74,8 @@ func (s *ServerHandler) DeleteProduct(ctx context.Context, request oapi.DeletePr
 		if errors.Is(err, domain.ErrProductNotFound) {
 			return oapi.DeleteProduct404JSONResponse{Error: err.Error()}, nil
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return oapi.DeleteProduct500JSONResponse{Error: err.Error()}, nil
 	}
 	return oapi.DeleteProduct204Response{}, nil
@@ -72,6 +83,8 @@ func (s *ServerHandler) DeleteProduct(ctx context.Context, request oapi.DeletePr
 
 // EditProduct implements [oapi.StrictServerInterface].
 func (s *ServerHandler) EditProduct(ctx context.Context, request oapi.EditProductRequestObject) (oapi.EditProductResponseObject, error) {
+	ctx, span := tracer.Start(ctx, "ServerHandler.EditProduct")
+	defer span.End()
 	uuid, err := uuid.Parse(request.Id)
 	if err != nil {
 		return oapi.EditProduct400JSONResponse{Error: err.Error()}, nil
@@ -103,6 +116,8 @@ func (s *ServerHandler) EditProduct(ctx context.Context, request oapi.EditProduc
 		if errors.Is(err, domain.ErrProductVersionConflict) {
 			return oapi.EditProduct409JSONResponse{Error: err.Error()}, nil
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return oapi.EditProduct500JSONResponse{Error: err.Error()}, nil
 	}
 	return oapi.EditProduct200JSONResponse{
@@ -120,6 +135,8 @@ func (s *ServerHandler) EditProduct(ctx context.Context, request oapi.EditProduc
 }
 
 func (s *ServerHandler) ListProducts(ctx context.Context, request oapi.ListProductsRequestObject) (oapi.ListProductsResponseObject, error) {
+	ctx, span := tracer.Start(ctx, "ServerHandler.ListProducts")
+	defer span.End()
 	limit := int64(10)
 	if request.Params.Limit != nil {
 		limit = int64(*request.Params.Limit)
@@ -133,6 +150,8 @@ func (s *ServerHandler) ListProducts(ctx context.Context, request oapi.ListProdu
 		if errors.Is(err, domain.ErrInvalidInput) {
 			return oapi.ListProducts400JSONResponse{Error: err.Error()}, nil
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return oapi.ListProducts500JSONResponse{Error: err.Error()}, nil
 	}
 	resp := make(oapi.ListProducts200JSONResponse, 0, len(products))
@@ -155,11 +174,15 @@ func (s *ServerHandler) ListProducts(ctx context.Context, request oapi.ListProdu
 }
 
 func (s *ServerHandler) ListProductsByName(ctx context.Context, request oapi.ListProductsByNameRequestObject) (oapi.ListProductsByNameResponseObject, error) {
+	ctx, span := tracer.Start(ctx, "ServerHandler.ListProductsByName")
+	defer span.End()
 	products, err := s.productService.ListByName(ctx, request.Params.Name)
 	if err != nil {
 		if errors.Is(err, domain.ErrInvalidInput) {
 			return oapi.ListProductsByName400JSONResponse{Error: err.Error()}, nil
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return oapi.ListProductsByName500JSONResponse{Error: err.Error()}, nil
 	}
 	resp := make(oapi.ListProductsByName200JSONResponse, 0, len(products))
@@ -182,6 +205,8 @@ func (s *ServerHandler) ListProductsByName(ctx context.Context, request oapi.Lis
 }
 
 func (s *ServerHandler) GetProductByID(ctx context.Context, request oapi.GetProductByIDRequestObject) (oapi.GetProductByIDResponseObject, error) {
+	ctx, span := tracer.Start(ctx, "ServerHandler.GetProductByID")
+	defer span.End()
 	id, err := uuid.Parse(request.Id)
 	if err != nil {
 		return oapi.GetProductByID400JSONResponse{Error: err.Error()}, nil
@@ -191,6 +216,8 @@ func (s *ServerHandler) GetProductByID(ctx context.Context, request oapi.GetProd
 		if errors.Is(err, domain.ErrProductNotFound) {
 			return oapi.GetProductByID404JSONResponse{Error: err.Error()}, nil
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return oapi.GetProductByID500JSONResponse{Error: err.Error()}, nil
 	}
 	response := oapi.Product{
@@ -216,6 +243,8 @@ func (s *ServerHandler) GetProductByID(ctx context.Context, request oapi.GetProd
 // success. Other service errors produce a 500 response and are also returned
 // as Go errors.
 func (s *ServerHandler) AddOrder(ctx context.Context, request oapi.AddOrderRequestObject) (oapi.AddOrderResponseObject, error) {
+	ctx, span := tracer.Start(ctx, "ServerHandler.AddOrder")
+	defer span.End()
 	orderItems := make([]service.CreateOrderItemPayload, 0, len(request.Body.Items))
 	for _, item := range request.Body.Items {
 		productIdUUID, err := uuid.Parse(item.ProductId)
@@ -252,6 +281,8 @@ func (s *ServerHandler) AddOrder(ctx context.Context, request oapi.AddOrderReque
 		if errors.Is(err, domain.ErrConflict) {
 			return oapi.AddOrder409JSONResponse{Error: err.Error()}, nil
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return oapi.AddOrder500JSONResponse{Error: err.Error()}, err
 	}
 	return oapi.AddOrder202JSONResponse{OrderId: id.String(), Status: "pending"}, nil
@@ -266,6 +297,8 @@ func (s *ServerHandler) AddOrder(ctx context.Context, request oapi.AddOrderReque
 // response. Errors are represented by response objects rather than returned
 // as Go errors.
 func (s *ServerHandler) DeleteOrder(ctx context.Context, request oapi.DeleteOrderRequestObject) (oapi.DeleteOrderResponseObject, error) {
+	ctx, span := tracer.Start(ctx, "ServerHandler.DeleteOrder")
+	defer span.End()
 	orderUUID, err := uuid.Parse(request.Id)
 	if err != nil {
 		return oapi.DeleteOrder400JSONResponse{Error: err.Error()}, nil
@@ -274,6 +307,8 @@ func (s *ServerHandler) DeleteOrder(ctx context.Context, request oapi.DeleteOrde
 		if errors.Is(err, domain.ErrNotFound) {
 			return oapi.DeleteOrder404JSONResponse{Error: err.Error()}, nil
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return oapi.DeleteOrder500JSONResponse{Error: err.Error()}, nil
 	}
 	return oapi.DeleteOrder204Response{}, nil
@@ -288,6 +323,8 @@ func (s *ServerHandler) DeleteOrder(ctx context.Context, request oapi.DeleteOrde
 // response. Errors are represented by response objects rather than returned
 // as Go errors.
 func (s *ServerHandler) EditOrder(ctx context.Context, request oapi.EditOrderRequestObject) (oapi.EditOrderResponseObject, error) {
+	ctx, span := tracer.Start(ctx, "ServerHandler.EditOrder")
+	defer span.End()
 	orderUUID, err := uuid.Parse(request.Id)
 	if err != nil {
 		return oapi.EditOrder400JSONResponse{Error: err.Error()}, nil
@@ -319,6 +356,8 @@ func (s *ServerHandler) EditOrder(ctx context.Context, request oapi.EditOrderReq
 		if errors.Is(err, domain.ErrOrderNotFound) || errors.Is(err, domain.ErrNotFound) {
 			return oapi.EditOrder404JSONResponse{Error: err.Error()}, nil
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return oapi.EditOrder500JSONResponse{Error: err.Error()}, nil
 	}
 	return oapi.EditOrder204Response{}, nil
@@ -333,6 +372,8 @@ func (s *ServerHandler) EditOrder(ctx context.Context, request oapi.EditOrderReq
 // a 500 response. Errors are represented by response objects rather than
 // returned as Go errors.
 func (s *ServerHandler) GetOrderByID(ctx context.Context, request oapi.GetOrderByIDRequestObject) (oapi.GetOrderByIDResponseObject, error) {
+	ctx, span := tracer.Start(ctx, "ServerHandler.GetOrderByID")
+	defer span.End()
 	idUUID, err := uuid.Parse(request.Id)
 	if err != nil {
 		return oapi.GetOrderByID400JSONResponse{Error: err.Error()}, nil
@@ -342,6 +383,8 @@ func (s *ServerHandler) GetOrderByID(ctx context.Context, request oapi.GetOrderB
 		if errors.Is(err, domain.ErrNotFound) {
 			return oapi.GetOrderByID404JSONResponse{Error: err.Error()}, nil
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return oapi.GetOrderByID500JSONResponse{Error: err.Error()}, nil
 	}
 	orderItems := make([]oapi.OrderItem, 0, len(order.Items))
@@ -374,12 +417,16 @@ func (s *ServerHandler) GetOrderByID(ctx context.Context, request oapi.GetOrderB
 // each returned order has an empty item list. Errors are represented by
 // response objects rather than returned as Go errors.
 func (s *ServerHandler) GetOrdersUserId(ctx context.Context, request oapi.GetOrdersUserIdRequestObject) (oapi.GetOrdersUserIdResponseObject, error) {
+	ctx, span := tracer.Start(ctx, "ServerHandler.GetOrdersUserId")
+	defer span.End()
 	idUUID, err := uuid.Parse(request.Id)
 	if err != nil {
 		return oapi.GetOrdersUserId400JSONResponse{Error: err.Error()}, nil
 	}
 	orders, err := s.orderService.GetOrderByUserID(ctx, idUUID)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return oapi.GetOrdersUserId500JSONResponse{Error: err.Error()}, nil
 	}
 
@@ -416,6 +463,8 @@ func (s *ServerHandler) GetOrdersUserId(ctx context.Context, request oapi.GetOrd
 // missing user as a successful no-op, so deleting one returns 204. Errors are
 // represented by response objects rather than returned as Go errors.
 func (s *ServerHandler) DeleteUser(ctx context.Context, request oapi.DeleteUserRequestObject) (oapi.DeleteUserResponseObject, error) {
+	ctx, span := tracer.Start(ctx, "ServerHandler.DeleteUser")
+	defer span.End()
 	id := request.Id
 	idUUID, err := uuid.Parse(id)
 	if err != nil {
@@ -425,6 +474,8 @@ func (s *ServerHandler) DeleteUser(ctx context.Context, request oapi.DeleteUserR
 		if errors.Is(err, domain.ErrNotFound) {
 			return oapi.DeleteUser404JSONResponse{Error: err.Error()}, nil
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return oapi.DeleteUser500JSONResponse{}, nil
 	}
 	return oapi.DeleteUser204Response{}, nil
@@ -441,6 +492,8 @@ func (s *ServerHandler) DeleteUser(ctx context.Context, request oapi.DeleteUserR
 // Errors are represented by response objects rather than returned as Go
 // errors.
 func (s *ServerHandler) EditUser(ctx context.Context, request oapi.EditUserRequestObject) (oapi.EditUserResponseObject, error) {
+	ctx, span := tracer.Start(ctx, "ServerHandler.EditUser")
+	defer span.End()
 	userIDUUID, err := uuid.Parse(request.Id)
 	if err != nil {
 		return oapi.EditUser400JSONResponse{Error: err.Error()}, nil
@@ -462,6 +515,8 @@ func (s *ServerHandler) EditUser(ctx context.Context, request oapi.EditUserReque
 		if errors.Is(err, domain.ErrInvalidCPF) || errors.Is(err, domain.ErrInvalidEmail) {
 			return oapi.EditUser400JSONResponse{Error: err.Error()}, nil
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return oapi.EditUser500JSONResponse{}, nil
 	}
 	return oapi.EditUser204Response{}, nil
@@ -475,6 +530,8 @@ func (s *ServerHandler) EditUser(ctx context.Context, request oapi.EditUserReque
 // a 200 response with the user on success. Errors are represented by response
 // objects rather than returned as Go errors.
 func (s *ServerHandler) GetUserByID(ctx context.Context, request oapi.GetUserByIDRequestObject) (oapi.GetUserByIDResponseObject, error) {
+	ctx, span := tracer.Start(ctx, "ServerHandler.GetUserByID")
+	defer span.End()
 	idUUID, err := uuid.Parse(request.Id)
 	if err != nil {
 		return oapi.GetUserByID400JSONResponse{Error: err.Error()}, nil
@@ -484,6 +541,8 @@ func (s *ServerHandler) GetUserByID(ctx context.Context, request oapi.GetUserByI
 		if errors.Is(err, domain.ErrNotFound) {
 			return oapi.GetUserByID404JSONResponse{Error: err.Error()}, nil
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return oapi.GetUserByID500JSONResponse{}, nil
 	}
 	return oapi.GetUserByID200JSONResponse{Id: user.ID.String(), Email: user.Email, Cpf: user.CPF, Name: user.Name}, nil
@@ -497,6 +556,8 @@ func (s *ServerHandler) GetUserByID(ctx context.Context, request oapi.GetUserByI
 // a 200 response with the user on success. Errors are represented by response
 // objects rather than returned as Go errors.
 func (s *ServerHandler) GetUserEmailEmail(ctx context.Context, request oapi.GetUserEmailEmailRequestObject) (oapi.GetUserEmailEmailResponseObject, error) {
+	ctx, span := tracer.Start(ctx, "ServerHandler.GetUserEmailEmail")
+	defer span.End()
 	user, err := s.userService.GetByEmail(ctx, request.Email)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
@@ -505,6 +566,8 @@ func (s *ServerHandler) GetUserEmailEmail(ctx context.Context, request oapi.GetU
 		if errors.Is(err, domain.ErrInvalidEmail) {
 			return oapi.GetUserEmailEmail400JSONResponse{Error: err.Error()}, nil
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return oapi.GetUserEmailEmail500JSONResponse{}, nil
 	}
 	return oapi.GetUserEmailEmail200JSONResponse{Id: user.ID.String(), Email: user.Email, Cpf: user.CPF, Name: user.Name}, nil
@@ -518,6 +581,8 @@ func (s *ServerHandler) GetUserEmailEmail(ctx context.Context, request oapi.GetU
 // errors, and a 201 response on success. Service errors are represented by
 // response objects rather than returned as Go errors.
 func (s *ServerHandler) RegisterUser(ctx context.Context, request oapi.RegisterUserRequestObject) (oapi.RegisterUserResponseObject, error) {
+	ctx, span := tracer.Start(ctx, "ServerHandler.RegisterUser")
+	defer span.End()
 	payload := service.CreateUserPayload{
 		Name:     request.Body.Name,
 		Email:    string(request.Body.Email),
@@ -532,6 +597,8 @@ func (s *ServerHandler) RegisterUser(ctx context.Context, request oapi.RegisterU
 		if errors.Is(err, domain.ErrInvalidCPF) || errors.Is(err, domain.ErrInvalidEmail) {
 			return oapi.RegisterUser400JSONResponse{Error: err.Error()}, nil
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return oapi.RegisterUser500JSONResponse{Error: err.Error()}, nil
 	}
 	return oapi.RegisterUser201JSONResponse(id), nil
@@ -546,6 +613,8 @@ func (s *ServerHandler) RegisterUser(ctx context.Context, request oapi.RegisterU
 // success. Service errors are represented by response objects rather than
 // returned as Go errors.
 func (s *ServerHandler) Login(ctx context.Context, request oapi.LoginRequestObject) (oapi.LoginResponseObject, error) {
+	ctx, span := tracer.Start(ctx, "ServerHandler.Login")
+	defer span.End()
 	token, err := s.userService.VerifyUser(ctx, string(request.Body.Email), request.Body.Password)
 	if err != nil {
 		if errors.Is(err, domain.ErrInvalidEmail) {
@@ -554,6 +623,8 @@ func (s *ServerHandler) Login(ctx context.Context, request oapi.LoginRequestObje
 		if errors.Is(err, domain.ErrInvalidCredentials) {
 			return oapi.Login401JSONResponse{Error: err.Error()}, nil
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return oapi.Login500JSONResponse{Error: err.Error()}, nil
 	}
 	return oapi.Login201JSONResponse{Token: token}, nil

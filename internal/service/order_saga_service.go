@@ -2,12 +2,16 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 	"uuid"
 
 	"github.com/alvarolucio2007/vendora/internal/domain"
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // OrderSagaService coordinates order payment outcome transitions across
@@ -35,25 +39,48 @@ func NewOrderSagaService(repo ports.OrderRepository, pub ports.EventPublisher) *
 // Returns repository or publisher errors as-is; if compare-and-swap
 // transition reports no update, delegates resolution to handleSagaConflict.
 func (s *OrderSagaService) PaymentSucceeded(ctx context.Context, orderID uuid.UUID) error {
+	ctx, span := tracer.Start(ctx, "OrderSagaService.PaymentSucceeded",
+		trace.WithAttributes(attribute.String("order.id", orderID.String())),
+	)
+	defer span.End()
+
 	order, err := s.orderRepo.GetOrderByID(ctx, orderID)
 	if err != nil {
+		if !errors.Is(err, domain.ErrOrderNotFound) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
 		return err
 	}
+	span.SetAttributes(attribute.String("order.status", order.Status.String()))
+
 	switch order.Status {
 	case domain.StatusPaid:
-		return s.publisher.PublishOrderPaid(ctx, domain.OrderPaid{OrderID: orderID})
+		if err := s.publisher.PublishOrderPaid(ctx, domain.OrderPaid{OrderID: orderID}); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+			return err
+		}
+		return nil
 	case domain.StatusFailed, domain.StatusCancelled:
 		return nil
 	case domain.StatusProcessing:
 		ok, err := s.orderRepo.TransitionOrderStatus(ctx, order.ID,
 			domain.StatusProcessing, domain.StatusPaid, time.Now().UTC())
 		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			return err
 		}
 		if !ok {
 			return s.handleSagaConflict(ctx, orderID, domain.StatusPaid, "")
 		}
-		return s.publisher.PublishOrderPaid(ctx, domain.OrderPaid{OrderID: order.ID})
+		if err := s.publisher.PublishOrderPaid(ctx, domain.OrderPaid{OrderID: order.ID}); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+			return err
+		}
+		return nil
 	default:
 		return domain.ErrInvalidTransition
 	}
@@ -71,25 +98,51 @@ func (s *OrderSagaService) PaymentSucceeded(ctx context.Context, orderID uuid.UU
 // Returns repository or publisher errors as-is; if compare-and-swap
 // transition reports no update, delegates resolution to handleSagaConflict.
 func (s *OrderSagaService) PaymentFailed(ctx context.Context, orderID uuid.UUID, reason string) error {
+	ctx, span := tracer.Start(ctx, "OrderSagaService.PaymentFailed",
+		trace.WithAttributes(
+			attribute.String("order.id", orderID.String()),
+			attribute.String("order.failure_reason", reason),
+		),
+	)
+	defer span.End()
+
 	order, err := s.orderRepo.GetOrderByID(ctx, orderID)
 	if err != nil {
+		if !errors.Is(err, domain.ErrOrderNotFound) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
 		return err
 	}
+	span.SetAttributes(attribute.String("order.status", order.Status.String()))
+
 	switch order.Status {
 	case domain.StatusFailed:
-		return s.publisher.PublishOrderFailed(ctx, domain.OrderFailed{OrderID: orderID, Reason: reason})
+		if err := s.publisher.PublishOrderFailed(ctx, domain.OrderFailed{OrderID: orderID, Reason: reason}); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+			return err
+		}
+		return nil
 	case domain.StatusPaid, domain.StatusCancelled:
 		return nil
 	case domain.StatusProcessing:
-		ok, err := s.orderRepo.TransitionOrderStatus(ctx, orderID,
+		ok, err := s.orderRepo.TransitionOrderStatus(ctx, order.ID,
 			domain.StatusProcessing, domain.StatusFailed, time.Now().UTC())
 		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			return err
 		}
 		if !ok {
 			return s.handleSagaConflict(ctx, orderID, domain.StatusFailed, reason)
 		}
-		return s.publisher.PublishOrderFailed(ctx, domain.OrderFailed{OrderID: orderID, Reason: reason})
+		if err := s.publisher.PublishOrderFailed(ctx, domain.OrderFailed{OrderID: order.ID, Reason: reason}); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+			return err
+		}
+		return nil
 	default:
 		return domain.ErrInvalidTransition
 	}
@@ -110,10 +163,23 @@ func (s *OrderSagaService) handleSagaConflict(
 	target domain.OrderStatus,
 	reason string,
 ) error {
+	ctx, span := tracer.Start(ctx, "OrderSagaService.handleSagaConflict",
+		trace.WithAttributes(
+			attribute.String("order.id", orderID.String()),
+			attribute.String("order.target_status", target.String()),
+		),
+	)
+	defer span.End()
+
 	order, err := s.orderRepo.GetOrderByID(ctx, orderID)
 	if err != nil {
+		if !errors.Is(err, domain.ErrOrderNotFound) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
 		return err
 	}
+	span.SetAttributes(attribute.String("order.status", order.Status.String()))
 
 	switch order.Status {
 	case target:
@@ -136,12 +202,33 @@ func (s *OrderSagaService) publishOutcome(
 	status domain.OrderStatus,
 	reason string,
 ) error {
+	ctx, span := tracer.Start(ctx, "OrderSagaService.publishOutcome",
+		trace.WithAttributes(
+			attribute.String("order.id", orderID.String()),
+			attribute.String("order.status", status.String()),
+		),
+	)
+	defer span.End()
+
 	switch status {
 	case domain.StatusPaid:
-		return s.publisher.PublishOrderPaid(ctx, domain.OrderPaid{OrderID: orderID})
+		if err := s.publisher.PublishOrderPaid(ctx, domain.OrderPaid{OrderID: orderID}); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+			return err
+		}
+		return nil
 	case domain.StatusFailed:
-		return s.publisher.PublishOrderFailed(ctx, domain.OrderFailed{OrderID: orderID, Reason: reason})
+		if err := s.publisher.PublishOrderFailed(ctx, domain.OrderFailed{OrderID: orderID, Reason: reason}); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+			return err
+		}
+		return nil
 	default:
-		return fmt.Errorf("order-saga: unexpected outcome status %q", status)
+		err := fmt.Errorf("order-saga: unexpected outcome status %q", status)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return err
 	}
 }

@@ -13,6 +13,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 var _ ports.PaymentRepository = (*PaymentRepo)(nil)
@@ -45,11 +48,18 @@ func NewPaymentRepo(pool *pgxpool.Pool) *PaymentRepo {
 func (p *PaymentRepo) GetByIdempotencyKey(ctx context.Context, key uuid.UUID) (domain.PaymentAttempt, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "PaymentRepo.GetByIdempotencyKey",
+		trace.WithAttributes(attribute.String("payment.idempotency_key", key.String())),
+	)
+	defer span.End()
+
 	pgPayAtt, err := p.queries.GetPaymentByIdempotencyKey(ctx, key)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.PaymentAttempt{}, domain.ErrPaymentAttemptNotFound
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return domain.PaymentAttempt{}, err
 	}
 	var updatedAt *time.Time
@@ -69,6 +79,8 @@ func (p *PaymentRepo) GetByIdempotencyKey(ctx context.Context, key uuid.UUID) (d
 	}
 	status, err := domain.ToPaymentAttemptStatus(pgPayAtt.Status)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return domain.PaymentAttempt{}, domain.ErrInvalidPaymentAttemptStatus
 	}
 	payAtt.Status = status
@@ -127,6 +139,11 @@ func (p *PaymentRepo) GetByOrderID(ctx context.Context, orderID uuid.UUID) (doma
 func (p *PaymentRepo) MarkFailed(ctx context.Context, attemptID uuid.UUID, reason string, updatedAt time.Time) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "PaymentRepo.MarkFailed",
+		trace.WithAttributes(attribute.String("payment.attempt_id", attemptID.String())),
+	)
+	defer span.End()
+
 	params := postgresdb.MarkFailedParams{
 		ID: attemptID,
 		FailureReason: pgtype.Text{
@@ -141,12 +158,13 @@ func (p *PaymentRepo) MarkFailed(ctx context.Context, attemptID uuid.UUID, reaso
 	}
 	res, err := p.queries.MarkFailed(ctx, params)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return false, err
 	}
-	if res == 0 {
-		return false, nil
-	}
-	return true, nil
+	updated := res != 0
+	span.SetAttributes(attribute.Bool("db.updated", updated))
+	return updated, nil
 }
 
 // MarkSucceeded implements [ports.PaymentRepository].
@@ -159,6 +177,11 @@ func (p *PaymentRepo) MarkFailed(ctx context.Context, attemptID uuid.UUID, reaso
 func (p *PaymentRepo) MarkSucceeded(ctx context.Context, attemptID uuid.UUID, chargeID string, updatedAt time.Time) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "PaymentRepo.MarkSucceeded",
+		trace.WithAttributes(attribute.String("payment.attempt_id", attemptID.String())),
+	)
+	defer span.End()
+
 	params := postgresdb.MarkSucceededParams{
 		ID: attemptID,
 		GatewayChargeID: pgtype.Text{
@@ -173,9 +196,13 @@ func (p *PaymentRepo) MarkSucceeded(ctx context.Context, attemptID uuid.UUID, ch
 	}
 	res, err := p.queries.MarkSucceeded(ctx, params)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return false, err
 	}
-	return res != 0, nil
+	updated := res != 0
+	span.SetAttributes(attribute.Bool("db.updated", updated))
+	return updated, nil
 }
 
 // UpsertPending implements [ports.PaymentRepository].
@@ -189,6 +216,14 @@ func (p *PaymentRepo) MarkSucceeded(ctx context.Context, attemptID uuid.UUID, ch
 func (p *PaymentRepo) UpsertPending(ctx context.Context, payAtt domain.PaymentAttempt) (domain.PaymentAttempt, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "PaymentRepo.UpsertPending",
+		trace.WithAttributes(
+			attribute.String("payment.attempt_id", payAtt.ID.String()),
+			attribute.String("order.id", payAtt.OrderID.String()),
+		),
+	)
+	defer span.End()
+
 	params := postgresdb.UpsertPendingParams{
 		ID:             payAtt.ID,
 		OrderID:        payAtt.OrderID,
@@ -210,6 +245,8 @@ func (p *PaymentRepo) UpsertPending(ctx context.Context, payAtt domain.PaymentAt
 	}
 	res, err := p.queries.UpsertPending(ctx, params)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return domain.PaymentAttempt{}, err
 	}
 
@@ -230,6 +267,8 @@ func (p *PaymentRepo) UpsertPending(ctx context.Context, payAtt domain.PaymentAt
 	}
 	status, err := domain.ToPaymentAttemptStatus(res.Status)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return domain.PaymentAttempt{}, domain.ErrInvalidPaymentAttemptStatus
 	}
 	payRes.Status = status
