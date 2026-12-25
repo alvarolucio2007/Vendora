@@ -623,7 +623,12 @@ func TestReaperService_Sweep_EdgeCases(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
-		orderRepo.EXPECT().FindStaleProcessingOrders(ctx, gomock.Any(), 10).
+		isCanceledCtx := gomock.Cond(func(x any) bool {
+			c, ok := x.(context.Context)
+			return ok && errors.Is(c.Err(), context.Canceled)
+		})
+
+		orderRepo.EXPECT().FindStaleProcessingOrders(isCanceledCtx, gomock.Any(), 10).
 			Return(nil, context.Canceled)
 
 		err := svc.Sweep(ctx)
@@ -635,15 +640,21 @@ func TestReaperService_Sweep_EdgeCases(t *testing.T) {
 		orderID := uuid.New()
 
 		type ctxKey string
-		ctx := context.WithValue(context.Background(), ctxKey("trace"), "reaper-trace-1")
+		traceKey := ctxKey("trace")
+		ctx := context.WithValue(context.Background(), traceKey, "reaper-trace-1")
 
-		orderRepo.EXPECT().FindStaleProcessingOrders(ctx, gomock.Any(), 10).
+		hasTrace := gomock.Cond(func(x any) bool {
+			c, ok := x.(context.Context)
+			return ok && c.Value(traceKey) == "reaper-trace-1"
+		})
+
+		orderRepo.EXPECT().FindStaleProcessingOrders(hasTrace, gomock.Any(), 10).
 			Return([]domain.Order{staleOrder(orderID)}, nil)
-		paymentRepo.EXPECT().GetByOrderID(ctx, orderID).Return(succeededAttempt(orderID), nil)
-		orderRepo.EXPECT().TransitionOrderStatus(ctx, orderID,
+		paymentRepo.EXPECT().GetByOrderID(hasTrace, orderID).Return(succeededAttempt(orderID), nil)
+		orderRepo.EXPECT().TransitionOrderStatus(hasTrace, orderID,
 			domain.StatusProcessing, domain.StatusPaid, gomock.Any()).Return(true, nil)
-		publisher.EXPECT().PublishOrderPaid(ctx, gomock.Any()).Return(nil)
-		orderRepo.EXPECT().FindStalePendingOrders(ctx, gomock.Any(), 10).
+		publisher.EXPECT().PublishOrderPaid(hasTrace, gomock.Any()).Return(nil)
+		orderRepo.EXPECT().FindStalePendingOrders(hasTrace, gomock.Any(), 10).
 			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(ctx))
