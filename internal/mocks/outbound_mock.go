@@ -168,6 +168,21 @@ func (mr *MockOrderRepositoryMockRecorder) DeleteOrder(ctx, orderID any) *gomock
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteOrder", reflect.TypeOf((*MockOrderRepository)(nil).DeleteOrder), ctx, orderID)
 }
 
+// FindStalePendingOrders mocks base method.
+func (m *MockOrderRepository) FindStalePendingOrders(ctx context.Context, updatedBefore time.Time, limit int) ([]domain.Order, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindStalePendingOrders", ctx, updatedBefore, limit)
+	ret0, _ := ret[0].([]domain.Order)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindStalePendingOrders indicates an expected call of FindStalePendingOrders.
+func (mr *MockOrderRepositoryMockRecorder) FindStalePendingOrders(ctx, updatedBefore, limit any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindStalePendingOrders", reflect.TypeOf((*MockOrderRepository)(nil).FindStalePendingOrders), ctx, updatedBefore, limit)
+}
+
 // FindStaleProcessingOrders mocks base method.
 func (m *MockOrderRepository) FindStaleProcessingOrders(ctx context.Context, updatedBefore time.Time, limit int) ([]domain.Order, error) {
 	m.ctrl.T.Helper()

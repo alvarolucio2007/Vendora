@@ -320,3 +320,43 @@ func (o *OrderRepo) FindStaleProcessingOrders(ctx context.Context, updatedBefore
 	}
 	return orders, nil
 }
+
+// FindStalePendingOrders implements [ports.OrderRepository].
+func (o *OrderRepo) FindStalePendingOrders(ctx context.Context, updatedBefore time.Time, limit int) ([]domain.Order, error) {
+	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
+	defer cancel()
+	t := &updatedBefore
+	args := postgresdb.FindStalePendingOrdersParams{
+		CreatedAt: pgtype.Timestamptz{
+			Time:             *t,
+			InfinityModifier: 0,
+			Valid:            true,
+		},
+		Limit: int32(limit),
+	}
+	pgOrders, err := o.queries.FindStalePendingOrders(ctx, args)
+	if err != nil {
+		return nil, err
+	}
+	orders := make([]domain.Order, 0, len(pgOrders))
+	for _, pgOrder := range pgOrders {
+		status, err := domain.ToStatus(pgOrder.Status)
+		if err != nil {
+			return nil, err
+		}
+		var updatedAt *time.Time
+		if pgOrder.UpdatedAt != nil {
+			updatedAt = *pgOrder.UpdatedAt
+		}
+		order := domain.Order{
+			ID:         pgOrder.ID,
+			UserID:     pgOrder.UserID,
+			Status:     status,
+			TotalCents: pgOrder.TotalCents,
+			CreatedAt:  pgOrder.CreatedAt.Time,
+			UpdatedAt:  updatedAt,
+		}
+		orders = append(orders, order)
+	}
+	return orders, nil
+}

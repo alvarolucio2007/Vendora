@@ -254,7 +254,7 @@ func (s *ServerHandler) AddOrder(ctx context.Context, request oapi.AddOrderReque
 		}
 		return oapi.AddOrder500JSONResponse{Error: err.Error()}, err
 	}
-	return oapi.AddOrder201JSONResponse(id.String()), nil
+	return oapi.AddOrder202JSONResponse{OrderId: id.String(), Status: "pending"}, nil
 }
 
 // DeleteOrder implements [StrictServerInterface] by deleting the order

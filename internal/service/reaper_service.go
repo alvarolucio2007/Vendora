@@ -45,6 +45,15 @@ func (r *ReaperService) Sweep(ctx context.Context) error {
 			//doesn't abort the patch
 		}
 	}
+	pending, err := r.orderRepo.FindStalePendingOrders(ctx, cutoff, r.batchSize)
+	if err != nil {
+		return err
+	}
+	for _, order := range pending {
+		if err := r.publisher.PublishOrderCreated(ctx, domain.OrderCreated{OrderID: order.ID}); err != nil {
+			log.Printf("reaper: republish order.created order_id=%s err=%v", order.ID, err)
+		}
+	}
 	return nil
 }
 

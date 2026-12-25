@@ -275,11 +275,21 @@ paths:
                         schema:
                             $ref: "#/components/schemas/CreateOrderRequest"
             responses:
-                "201":
-                    description: "Order Created"
+                "202":
+                    description: "Order Accepted for Processing"
                     content:
                         application/json:
-                            schema: { type: string }
+                            schema:
+                                type: object
+                                required:
+                                    - order_id
+                                    - status
+                                properties:
+                                    order_id:
+                                        type: string
+                                    status:
+                                        type: string
+                                        example: PENDING
                 "400":
                     description: "Bad Request"
                     content:

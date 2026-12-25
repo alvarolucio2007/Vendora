@@ -16,6 +16,7 @@ type Querier interface {
 	CreateUser(ctx context.Context, arg CreateUserParams) error
 	DeleteOrder(ctx context.Context, id uuid.UUID) error
 	DeleteUser(ctx context.Context, id uuid.UUID) error
+	FindStalePendingOrders(ctx context.Context, arg FindStalePendingOrdersParams) ([]Order, error)
 	FindStaleProcessingOrders(ctx context.Context, arg FindStaleProcessingOrdersParams) ([]Order, error)
 	GetOrderByID(ctx context.Context, id uuid.UUID) (Order, error)
 	GetOrderItemsByOrderID(ctx context.Context, orderID uuid.UUID) ([]OrderItem, error)

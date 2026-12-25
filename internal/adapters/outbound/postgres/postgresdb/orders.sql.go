@@ -50,6 +50,46 @@ func (q *Queries) DeleteOrder(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const findStalePendingOrders = `-- name: FindStalePendingOrders :many
+SELECT id, user_id, status, total_cents, created_at, updated_at FROM orders
+WHERE status = 'pending'
+  AND created_at < $1
+ORDER BY created_at ASC
+LIMIT $2
+`
+
+type FindStalePendingOrdersParams struct {
+	CreatedAt pgtype.Timestamptz
+	Limit     int32
+}
+
+func (q *Queries) FindStalePendingOrders(ctx context.Context, arg FindStalePendingOrdersParams) ([]Order, error) {
+	rows, err := q.db.Query(ctx, findStalePendingOrders, arg.CreatedAt, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Order
+	for rows.Next() {
+		var i Order
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Status,
+			&i.TotalCents,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findStaleProcessingOrders = `-- name: FindStaleProcessingOrders :many
 SELECT id, user_id, status, total_cents, created_at, updated_at FROM orders
 WHERE status = 'processing'
