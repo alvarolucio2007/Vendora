@@ -423,7 +423,7 @@ func TestServerHandler_AddOrder(t *testing.T) {
 
 		resp, err := handler.AddOrder(t.Context(), req)
 		require.NoError(t, err)
-		require.IsType(t, oapi.AddOrder201JSONResponse(""), resp)
+		require.IsType(t, oapi.AddOrder202JSONResponse{OrderId: "", Status: "pending"}, resp)
 	})
 
 	t.Run("should return 400 on invalid user ID", func(t *testing.T) {
@@ -472,7 +472,7 @@ func TestServerHandler_AddOrder(t *testing.T) {
 
 		resp, err := handler.AddOrder(t.Context(), req)
 		require.NoError(t, err)
-		require.IsType(t, oapi.AddOrder201JSONResponse(""), resp)
+		require.IsType(t, oapi.AddOrder202JSONResponse{OrderId: "", Status: "pending"}, resp)
 	})
 
 	t.Run("should return 400 on negative total_cents", func(t *testing.T) {
