@@ -337,7 +337,7 @@ func TestStockCompensatorService_Compensate(t *testing.T) {
 		require.True(t, captured1.Equal(captured2), "single `now` is reused across items in one Compensate call")
 	})
 
-	t.Run("should propagate the exact context", func(t *testing.T) {
+	t.Run("should propagate the context with span values", func(t *testing.T) {
 		svc, orderRepo, productRepo, releaseRepo := setupStockCompensatorTest(t)
 
 		orderID := uuid.New()
@@ -345,11 +345,17 @@ func TestStockCompensatorService_Compensate(t *testing.T) {
 		order := failedOrderWithItems(orderID, domain.OrderItem{ProductID: productID, Quantity: 5})
 
 		type ctxKey string
-		ctx := context.WithValue(context.Background(), ctxKey("trace"), "compensator-trace")
+		traceKey := ctxKey("trace")
+		ctx := context.WithValue(context.Background(), traceKey, "compensator-trace")
 
-		orderRepo.EXPECT().GetOrderByID(ctx, orderID).Return(order, nil)
-		releaseRepo.EXPECT().InsertIfAbsent(ctx, orderID, productID, gomock.Any()).Return(true, nil)
-		productRepo.EXPECT().IncrementStock(ctx, productID, int64(5)).Return(nil)
+		hasTrace := gomock.Cond(func(x any) bool {
+			c, ok := x.(context.Context)
+			return ok && c.Value(traceKey) == "compensator-trace"
+		})
+
+		orderRepo.EXPECT().GetOrderByID(hasTrace, orderID).Return(order, nil)
+		releaseRepo.EXPECT().InsertIfAbsent(hasTrace, orderID, productID, gomock.Any()).Return(true, nil)
+		productRepo.EXPECT().IncrementStock(hasTrace, productID, int64(5)).Return(nil)
 
 		err := svc.Compensate(ctx, orderID, "reason")
 		require.NoError(t, err)
