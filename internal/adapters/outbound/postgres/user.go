@@ -4,6 +4,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 	"uuid"
@@ -14,9 +15,14 @@ import (
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 var _ ports.UserRepository = (*UserRepo)(nil)
+var tracer = otel.Tracer("vendora/internal/outbound/postgres")
 
 // UserRepo implements [ports.UserRepository] using a PostgreSQL connection
 // pool.
@@ -51,6 +57,11 @@ func NewUserRepo(pool *pgxpool.Pool) *UserRepo {
 func (u *UserRepo) Create(ctx context.Context, user domain.User) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "UserRepo.Create",
+		trace.WithAttributes(attribute.String("user.id", user.ID.String())),
+	)
+	defer span.End()
+
 	if strings.TrimSpace(user.Name) == "" {
 		return domain.ErrInvalidName
 	}
@@ -63,7 +74,12 @@ func (u *UserRepo) Create(ctx context.Context, user domain.User) error {
 		CreatedAt:    pgtype.Timestamptz{Time: user.CreatedAt, InfinityModifier: 0, Valid: true},
 	}
 	if err := u.queries.CreateUser(ctx, params); err != nil {
-		return translateUserError(err)
+		mapped := translateUserError(err)
+		if !errors.Is(mapped, domain.ErrEmailAlreadyExists) && !errors.Is(mapped, domain.ErrCPFAlreadyExists) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
+		return mapped
 	}
 	return nil
 }
@@ -76,8 +92,16 @@ func (u *UserRepo) Create(ctx context.Context, user domain.User) error {
 func (u *UserRepo) Delete(ctx context.Context, userID uuid.UUID) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "UserRepo.Delete",
+		trace.WithAttributes(attribute.String("user.id", userID.String())),
+	)
+	defer span.End()
+
 	if err := u.queries.DeleteUser(ctx, userID); err != nil {
-		return translateUserError(err)
+		mapped := translateUserError(err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return mapped
 	}
 	return nil
 }
@@ -92,9 +116,17 @@ func (u *UserRepo) Delete(ctx context.Context, userID uuid.UUID) error {
 func (u *UserRepo) GetByEmail(ctx context.Context, email string) (domain.User, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "UserRepo.GetByEmail")
+	defer span.End()
+
 	pgUser, err := u.queries.GetUserByEmail(ctx, email)
 	if err != nil {
-		return domain.User{}, translateUserError(err)
+		mapped := translateUserError(err)
+		if !errors.Is(mapped, domain.ErrNotFound) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
+		return domain.User{}, mapped
 	}
 
 	var updatedAt *time.Time
@@ -122,9 +154,19 @@ func (u *UserRepo) GetByEmail(ctx context.Context, email string) (domain.User, e
 func (u *UserRepo) GetByID(ctx context.Context, userID uuid.UUID) (domain.User, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "UserRepo.GetByID",
+		trace.WithAttributes(attribute.String("user.id", userID.String())),
+	)
+	defer span.End()
+
 	pgUser, err := u.queries.GetUserByID(ctx, userID)
 	if err != nil {
-		return domain.User{}, translateUserError(err)
+		mapped := translateUserError(err)
+		if !errors.Is(mapped, domain.ErrNotFound) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
+		return domain.User{}, mapped
 	}
 	var updatedAt *time.Time
 	if pgUser.UpdatedAt != nil {
@@ -154,6 +196,11 @@ func (u *UserRepo) GetByID(ctx context.Context, userID uuid.UUID) (domain.User, 
 func (u *UserRepo) Update(ctx context.Context, user domain.User) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "UserRepo.Update",
+		trace.WithAttributes(attribute.String("user.id", user.ID.String())),
+	)
+	defer span.End()
+
 	if len(user.Name) > 0 && strings.TrimSpace(user.Name) == "" { //preventing whitespace-only (len>0 and when trimmed, is empty = just whitespace)
 		return domain.ErrInvalidName
 	}
@@ -165,7 +212,12 @@ func (u *UserRepo) Update(ctx context.Context, user domain.User) error {
 		PasswordHash: user.PasswordHash,
 		UpdatedAt:    &user.UpdatedAt,
 	}); err != nil {
-		return translateUserError(err)
+		mapped := translateUserError(err)
+		if !errors.Is(mapped, domain.ErrEmailAlreadyExists) && !errors.Is(mapped, domain.ErrCPFAlreadyExists) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
+		return mapped
 	}
 	return nil
 }

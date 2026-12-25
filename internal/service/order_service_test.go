@@ -115,13 +115,19 @@ func TestOrderService_CreateOrder(t *testing.T) {
 		require.ErrorIs(t, err, domain.ErrInvalidStatus)
 	})
 
-	t.Run("should propagate the exact context to the repository", func(t *testing.T) {
+	t.Run("should propagate the context with span values to the repository", func(t *testing.T) {
 		svc, repo := setupOrderTest(t)
 		type ctxKey string
-		ctx := context.WithValue(context.Background(), ctxKey("trace_id"), "12345")
+		traceKey := ctxKey("trace_id")
+		ctx := context.WithValue(context.Background(), traceKey, "12345")
 
-		repo.EXPECT().CreateOrder(ctx, gomock.Any()).Return(nil)
-		pub.EXPECT().PublishOrderCreated(gomock.Any(), gomock.AssignableToTypeOf(domain.OrderCreated{})).MaxTimes(1)
+		hasTrace := gomock.Cond(func(x any) bool {
+			c, ok := x.(context.Context)
+			return ok && c.Value(traceKey) == "12345"
+		})
+
+		repo.EXPECT().CreateOrder(hasTrace, gomock.Any()).Return(nil)
+		pub.EXPECT().PublishOrderCreated(hasTrace, gomock.AssignableToTypeOf(domain.OrderCreated{})).MaxTimes(1)
 
 		_, err := svc.CreateOrder(ctx, validPayload)
 		require.NoError(t, err)
@@ -614,13 +620,19 @@ func TestOrderService_TransitionOrderStatus(t *testing.T) {
 		require.True(t, ok)
 	})
 
-	t.Run("should propagate the exact context to repo", func(t *testing.T) {
+	t.Run("should propagate the context with span values to repo", func(t *testing.T) {
 		svc, repo := setupOrderTest(t)
 		type ctxKey string
-		ctx := context.WithValue(context.Background(), ctxKey("trace_id"), "trace-abc-123")
+		traceKey := ctxKey("trace_id")
+		ctx := context.WithValue(context.Background(), traceKey, "trace-abc-123")
+
+		hasTrace := gomock.Cond(func(x any) bool {
+			c, ok := x.(context.Context)
+			return ok && c.Value(traceKey) == "trace-abc-123"
+		})
 
 		repo.EXPECT().TransitionOrderStatus(
-			ctx, orderID,
+			hasTrace, orderID,
 			domain.StatusPending, domain.StatusProcessing, gomock.Any(),
 		).Return(true, nil)
 

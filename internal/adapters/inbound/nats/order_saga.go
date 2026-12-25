@@ -11,8 +11,16 @@ import (
 	"github.com/alvarolucio2007/vendora/internal/domain"
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
 	"github.com/alvarolucio2007/vendora/internal/service"
+	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 )
+
+var tracer = otel.Tracer("vendora/internal/inbound/nats")
 
 // OrderSagaHandler is the inbound adapter that consumes NATS JetStream
 // payment outcome events, delegates saga progression to
@@ -57,35 +65,51 @@ func NewOrderSagaHandler(
 //     or published to the DLQ and terminated with Term once delivery count
 //     reaches 5.
 func (h *OrderSagaHandler) Handle(msg jetstream.Msg) {
-	ctx, cancel := context.WithTimeout(h.baseCtx, 20*time.Second)
+	ctx := extractTraceContext(h.baseCtx, msg.Headers())
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "OrderSagaHandler.Handle")
+	defer span.End()
 
 	meta, _ := msg.Metadata()
 	delivery := uint64(0)
 	if meta != nil {
 		delivery = meta.NumDelivered
 	}
+	span.SetAttributes(
+		attribute.String("messaging.subject", msg.Subject()),
+		attribute.Int64("messaging.delivery_count", int64(delivery)),
+	)
 
 	var err error
 	switch msg.Subject() {
 	case "payment.succeeded":
 		var wire nats.PaymentSucceeded
 		if uerr := json.Unmarshal(msg.Data(), &wire); uerr != nil {
+			span.RecordError(uerr)
+			span.SetStatus(codes.Error, uerr.Error())
 			h.publishDLQ(ctx, msg, "invalid payload: "+uerr.Error(), delivery)
 			_ = msg.Term()
 			return
 		}
+		span.SetAttributes(attribute.String("order.id", wire.OrderID.String()))
 		err = h.svc.PaymentSucceeded(ctx, wire.OrderID)
 	case "payment.failed":
 		var wire nats.PaymentFailed
 		if uerr := json.Unmarshal(msg.Data(), &wire); uerr != nil {
+			span.RecordError(uerr)
+			span.SetStatus(codes.Error, uerr.Error())
 			h.publishDLQ(ctx, msg, "invalid payload: "+uerr.Error(), delivery)
 			_ = msg.Term()
 			return
 		}
+		span.SetAttributes(attribute.String("order.id", wire.OrderID.String()))
 		err = h.svc.PaymentFailed(ctx, wire.OrderID, wire.Reason)
 	default:
-		h.publishDLQ(ctx, msg, "unsupported subject: "+msg.Subject(), delivery)
+		uerr := errors.New("unsupported subject: " + msg.Subject())
+		span.RecordError(uerr)
+		span.SetStatus(codes.Error, uerr.Error())
+		h.publishDLQ(ctx, msg, uerr.Error(), delivery)
 		_ = msg.Term()
 		return
 	}
@@ -95,10 +119,14 @@ func (h *OrderSagaHandler) Handle(msg jetstream.Msg) {
 		_ = msg.Ack()
 	case errors.Is(err, domain.ErrOrderNotFound),
 		errors.Is(err, domain.ErrInvalidTransition):
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		h.publishDLQ(ctx, msg, err.Error(), delivery)
 		_ = msg.Term()
 	case errors.Is(err, domain.ErrOrderAlreadyProcessing):
 		if delivery >= 5 {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			h.publishDLQ(ctx, msg, "max deliveries exceeded: "+err.Error(), delivery)
 			_ = msg.Term()
 			return
@@ -106,6 +134,8 @@ func (h *OrderSagaHandler) Handle(msg jetstream.Msg) {
 		_ = msg.NakWithDelay(5 * time.Second)
 	default:
 		if delivery >= 5 {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			h.publishDLQ(ctx, msg, "max deliveries exceeded: "+err.Error(), delivery)
 			_ = msg.Term()
 			return
@@ -118,6 +148,14 @@ func (h *OrderSagaHandler) Handle(msg jetstream.Msg) {
 // publishes it via [OrderSagaHandler.dlq], logging errors without blocking
 // message termination.
 func (o *OrderSagaHandler) publishDLQ(ctx context.Context, msg jetstream.Msg, reason string, delivery uint64) {
+	ctx, span := tracer.Start(ctx, "OrderSagaHandler.publishDLQ",
+		trace.WithAttributes(
+			attribute.String("messaging.subject", msg.Subject()),
+			attribute.Int64("messaging.delivery_count", int64(delivery)),
+		),
+	)
+	defer span.End()
+
 	env := domain.DLQMessage{
 		OriginalSubject: msg.Subject(),
 		Consumer:        "order-saga",
@@ -128,6 +166,8 @@ func (o *OrderSagaHandler) publishDLQ(ctx context.Context, msg jetstream.Msg, re
 		Headers:         flattenHeaders(msg),
 	}
 	if err := o.dlq.PublishDLQ(ctx, msg.Subject(), env); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		log.Printf("order-worker: dlq publish failed: %v", err)
 	}
 }
@@ -145,4 +185,17 @@ func flattenHeaders(h jetstream.Msg) map[string]string {
 		}
 	}
 	return out
+}
+
+func extractTraceContext(ctx context.Context, headers natsgo.Header) context.Context {
+	if headers == nil {
+		return ctx
+	}
+	carrier := propagation.MapCarrier{}
+	for k, vals := range headers {
+		if len(vals) > 0 {
+			carrier[k] = vals[0]
+		}
+	}
+	return otel.GetTextMapPropagator().Extract(ctx, carrier)
 }

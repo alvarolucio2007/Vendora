@@ -2,12 +2,16 @@ package service
 
 import (
 	"context"
+	"errors"
 	"log"
 	"time"
 	"uuid"
 
 	"github.com/alvarolucio2007/vendora/internal/domain"
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // OrderService orchestrates order-related use cases: creation, lookup,
@@ -72,6 +76,15 @@ type CreateOrderItemPayload struct {
 // Returns an error from the repository if persistence fails, including
 // [domain.ErrUserNotFound] when [CreateOrderPayload.UserID] does not exist.
 func (o *OrderService) CreateOrder(ctx context.Context, payload CreateOrderPayload) (uuid.UUID, error) {
+	ctx, span := tracer.Start(ctx, "OrderService.CreateOrder",
+		trace.WithAttributes(
+			attribute.String("user.id", payload.UserID.String()),
+			attribute.Int64("order.total_cents", payload.TotalCents),
+			attribute.Int("order.items_count", len(payload.Items)),
+		),
+	)
+	defer span.End()
+
 	if payload.TotalCents < 0 {
 		return uuid.Nil(), domain.ErrInvalidInput
 	}
@@ -80,6 +93,11 @@ func (o *OrderService) CreateOrder(ctx context.Context, payload CreateOrderPaylo
 		return uuid.Nil(), domain.ErrInvalidStatus
 	}
 	orderID := uuid.NewV7()
+	span.SetAttributes(
+		attribute.String("order.id", orderID.String()),
+		attribute.String("order.status", orderStatus.String()),
+	)
+
 	order := domain.Order{
 		ID:         orderID,
 		UserID:     payload.UserID,
@@ -101,9 +119,14 @@ func (o *OrderService) CreateOrder(ctx context.Context, payload CreateOrderPaylo
 	}
 	order.Items = orderItems
 	if err := o.repo.CreateOrder(ctx, order); err != nil {
+		if !errors.Is(err, domain.ErrUserNotFound) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
 		return uuid.Nil(), err
 	}
 	if err := o.publisher.PublishOrderCreated(ctx, domain.OrderCreated{OrderID: order.ID}); err != nil {
+		span.RecordError(err)
 		log.Printf("order %s: failed to publish order.created: %v", order.ID, err)
 	}
 	return orderID, nil
@@ -116,8 +139,17 @@ func (o *OrderService) CreateOrder(ctx context.Context, payload CreateOrderPaylo
 //
 // Returns other errors from the repository layer.
 func (o *OrderService) GetOrderByID(ctx context.Context, id uuid.UUID) (domain.Order, error) {
+	ctx, span := tracer.Start(ctx, "OrderService.GetOrderByID",
+		trace.WithAttributes(attribute.String("order.id", id.String())),
+	)
+	defer span.End()
+
 	order, err := o.repo.GetOrderByID(ctx, id)
 	if err != nil {
+		if !errors.Is(err, domain.ErrOrderNotFound) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
 		return domain.Order{}, err
 	}
 	return order, nil
@@ -128,10 +160,18 @@ func (o *OrderService) GetOrderByID(ctx context.Context, id uuid.UUID) (domain.O
 //
 // Returns an error if the repository fails to load the orders.
 func (o *OrderService) GetOrderByUserID(ctx context.Context, id uuid.UUID) ([]domain.Order, error) {
+	ctx, span := tracer.Start(ctx, "OrderService.GetOrderByUserID",
+		trace.WithAttributes(attribute.String("user.id", id.String())),
+	)
+	defer span.End()
+
 	orders, err := o.repo.GetOrdersByUserID(ctx, id)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return nil, err
 	}
+	span.SetAttributes(attribute.Int("result.count", len(orders)))
 	return orders, nil
 }
 
@@ -163,6 +203,11 @@ type UpdateOrderPayload struct {
 // Returns [domain.ErrInvalidStatus] if the supplied status is invalid, or an
 // error from the repository if the update fails.
 func (o *OrderService) UpdateOrder(ctx context.Context, payload UpdateOrderPayload) error {
+	ctx, span := tracer.Start(ctx, "OrderService.UpdateOrder",
+		trace.WithAttributes(attribute.String("order.id", payload.ID.String())),
+	)
+	defer span.End()
+
 	now := time.Now()
 	order := domain.Order{ID: payload.ID, UpdatedAt: &now}
 	if raw := DerefOrZero(payload.UserID); raw != uuid.Nil() {
@@ -179,6 +224,8 @@ func (o *OrderService) UpdateOrder(ctx context.Context, payload UpdateOrderPaylo
 		order.TotalCents = *payload.TotalCents
 	}
 	if err := o.repo.UpdateOrder(ctx, order); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return err
 	}
 	return nil
@@ -194,7 +241,14 @@ func (o *OrderService) UpdateOrder(ctx context.Context, payload UpdateOrderPaylo
 // Returns errors from the repository if the deletion is refused (for example,
 // by a referential constraint).
 func (o *OrderService) DeleteOrder(ctx context.Context, orderID uuid.UUID) error {
+	ctx, span := tracer.Start(ctx, "OrderService.DeleteOrder",
+		trace.WithAttributes(attribute.String("order.id", orderID.String())),
+	)
+	defer span.End()
+
 	if err := o.repo.DeleteOrder(ctx, orderID); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return err
 	}
 	return nil
@@ -211,6 +265,15 @@ func (o *OrderService) DeleteOrder(ctx context.Context, orderID uuid.UUID) error
 // Returns repository errors as-is; otherwise returns whether the compare-and-swap
 // update modified a row.
 func (o *OrderService) TransitionOrderStatus(ctx context.Context, orderID uuid.UUID, from, to domain.OrderStatus) (bool, error) {
+	ctx, span := tracer.Start(ctx, "OrderService.TransitionOrderStatus",
+		trace.WithAttributes(
+			attribute.String("order.id", orderID.String()),
+			attribute.String("order.status.from", from.String()),
+			attribute.String("order.status.to", to.String()),
+		),
+	)
+	defer span.End()
+
 	if orderID == uuid.Nil() {
 		return false, domain.ErrInvalidOrderID
 	}
@@ -222,7 +285,10 @@ func (o *OrderService) TransitionOrderStatus(ctx context.Context, orderID uuid.U
 	}
 	ok, err := o.repo.TransitionOrderStatus(ctx, orderID, from, to, time.Now().UTC())
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return false, err
 	}
+	span.SetAttributes(attribute.Bool("order.transitioned", ok))
 	return ok, nil
 }

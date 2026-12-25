@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"log"
 	"time"
 	"uuid"
@@ -12,6 +13,9 @@ import (
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 var _ ports.OrderRepository = (*OrderRepo)(nil)
@@ -52,10 +56,21 @@ func NewOrderRepo(pool *pgxpool.Pool) *OrderRepo {
 func (o *OrderRepo) CreateOrder(ctx context.Context, order domain.Order) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "OrderRepo.CreateOrder",
+		trace.WithAttributes(
+			attribute.String("order.id", order.ID.String()),
+			attribute.String("user.id", order.UserID.String()),
+			attribute.Int("order.items_count", len(order.Items)),
+		),
+	)
+	defer span.End()
 
 	tx, err := o.pool.Begin(ctx)
 	if err != nil {
-		return translateOrderError(err)
+		mapped := translateOrderError(err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return mapped
 	}
 	defer func() {
 		if err := tx.Rollback(ctx); err != nil {
@@ -73,7 +88,10 @@ func (o *OrderRepo) CreateOrder(ctx context.Context, order domain.Order) error {
 		CreatedAt:  pgtype.Timestamptz{Time: order.CreatedAt, Valid: true},
 	}
 	if err := qtx.CreateOrder(ctx, params); err != nil {
-		return translateOrderError(err)
+		mapped := translateOrderError(err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return mapped
 	}
 
 	for _, item := range order.Items {
@@ -88,10 +106,18 @@ func (o *OrderRepo) CreateOrder(ctx context.Context, order domain.Order) error {
 			CreatedAt:      pgtype.Timestamptz{Time: time.Now(), Valid: true},
 		}
 		if err := qtx.CreateOrderItem(ctx, itemParams); err != nil {
-			return translateOrderError(err)
+			mapped := translateOrderError(err)
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+			return mapped
 		}
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return err
+	}
+	return nil
 }
 
 // DeleteOrder implements [ports.OrderRepository].
@@ -107,8 +133,16 @@ func (o *OrderRepo) CreateOrder(ctx context.Context, order domain.Order) error {
 func (o *OrderRepo) DeleteOrder(ctx context.Context, orderID uuid.UUID) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "OrderRepo.DeleteOrder",
+		trace.WithAttributes(attribute.String("order.id", orderID.String())),
+	)
+	defer span.End()
+
 	if err := o.queries.DeleteOrder(ctx, orderID); err != nil {
-		return translateOrderError(err)
+		mapped := translateOrderError(err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return mapped
 	}
 	return nil
 }
@@ -126,15 +160,27 @@ func (o *OrderRepo) DeleteOrder(ctx context.Context, orderID uuid.UUID) error {
 func (o *OrderRepo) GetOrderByID(ctx context.Context, orderID uuid.UUID) (domain.Order, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "OrderRepo.GetOrderByID",
+		trace.WithAttributes(attribute.String("order.id", orderID.String())),
+	)
+	defer span.End()
 
 	pgOrder, err := o.queries.GetOrderByID(ctx, orderID)
 	if err != nil {
-		return domain.Order{}, translateOrderError(err)
+		mapped := translateOrderError(err)
+		if !errors.Is(mapped, domain.ErrOrderNotFound) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
+		return domain.Order{}, mapped
 	}
 
 	pgItems, err := o.queries.GetOrderItemsByOrderID(ctx, orderID)
 	if err != nil {
-		return domain.Order{}, translateOrderError(err)
+		mapped := translateOrderError(err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return domain.Order{}, mapped
 	}
 
 	items := make([]domain.OrderItem, 0, len(pgItems))
@@ -156,7 +202,10 @@ func (o *OrderRepo) GetOrderByID(ctx context.Context, orderID uuid.UUID) (domain
 
 	status, err := domain.ToStatus(pgOrder.Status)
 	if err != nil {
-		return domain.Order{}, translateOrderError(err)
+		mapped := translateOrderError(err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return domain.Order{}, mapped
 	}
 
 	return domain.Order{
@@ -185,14 +234,23 @@ func (o *OrderRepo) GetOrderByID(ctx context.Context, orderID uuid.UUID) (domain
 func (o *OrderRepo) GetOrdersByUserID(ctx context.Context, userID uuid.UUID) ([]domain.Order, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "OrderRepo.GetOrdersByUserID",
+		trace.WithAttributes(attribute.String("user.id", userID.String())),
+	)
+	defer span.End()
+
 	pgOrders, err := o.queries.GetOrdersByUserID(ctx, userID)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return nil, err
 	}
 	orders := make([]domain.Order, 0, len(pgOrders))
 	for _, pgOrder := range pgOrders {
 		status, err := domain.ToStatus(pgOrder.Status)
 		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			return nil, err
 		}
 		var updatedAt *time.Time
@@ -233,6 +291,14 @@ func (o *OrderRepo) GetOrdersByUserID(ctx context.Context, userID uuid.UUID) ([]
 func (o *OrderRepo) UpdateOrder(ctx context.Context, order domain.Order) error {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "OrderRepo.UpdateOrder",
+		trace.WithAttributes(
+			attribute.String("order.id", order.ID.String()),
+			attribute.String("order.status", order.Status.String()),
+		),
+	)
+	defer span.End()
+
 	if err := o.queries.UpdateOrder(ctx, postgresdb.UpdateOrderParams{
 		ID:        order.ID,
 		Column1:   order.UserID,
@@ -240,7 +306,10 @@ func (o *OrderRepo) UpdateOrder(ctx context.Context, order domain.Order) error {
 		Column3:   order.TotalCents,
 		UpdatedAt: &order.UpdatedAt,
 	}); err != nil {
-		return translateOrderError(err)
+		mapped := translateOrderError(err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return mapped
 	}
 	return nil
 }
@@ -259,6 +328,15 @@ func (o *OrderRepo) UpdateOrder(ctx context.Context, order domain.Order) error {
 func (o *OrderRepo) TransitionOrderStatus(ctx context.Context, orderID uuid.UUID, from domain.OrderStatus, to domain.OrderStatus, updatedAt time.Time) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "OrderRepo.TransitionOrderStatus",
+		trace.WithAttributes(
+			attribute.String("order.id", orderID.String()),
+			attribute.String("order.status.from", from.String()),
+			attribute.String("order.status.to", to.String()),
+		),
+	)
+	defer span.End()
+
 	t := &updatedAt
 	rows, err := o.queries.TransitionOrderStatus(ctx, postgresdb.TransitionOrderStatusParams{
 		Status:    to.String(),
@@ -267,12 +345,14 @@ func (o *OrderRepo) TransitionOrderStatus(ctx context.Context, orderID uuid.UUID
 		Status_2:  from.String(),
 	})
 	if err != nil {
-		return false, translateOrderError(err)
+		mapped := translateOrderError(err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return false, mapped
 	}
-	if rows == 0 {
-		return false, nil
-	}
-	return true, nil
+	updated := rows != 0
+	span.SetAttributes(attribute.Bool("db.updated", updated))
+	return updated, nil
 }
 
 // FindStaleProcessingOrders implements [ports.OrderRepository].
@@ -289,6 +369,11 @@ func (o *OrderRepo) TransitionOrderStatus(ctx context.Context, orderID uuid.UUID
 func (o *OrderRepo) FindStaleProcessingOrders(ctx context.Context, updatedBefore time.Time, limit int) ([]domain.Order, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "OrderRepo.FindStaleProcessingOrders",
+		trace.WithAttributes(attribute.Int("db.limit", limit)),
+	)
+	defer span.End()
+
 	t := &updatedBefore
 	args := postgresdb.FindStaleProcessingOrdersParams{
 		UpdatedAt: &t,
@@ -296,12 +381,16 @@ func (o *OrderRepo) FindStaleProcessingOrders(ctx context.Context, updatedBefore
 	}
 	pgOrders, err := o.queries.FindStaleProcessingOrders(ctx, args)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return nil, err
 	}
 	orders := make([]domain.Order, 0, len(pgOrders))
 	for _, pgOrder := range pgOrders {
 		status, err := domain.ToStatus(pgOrder.Status)
 		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			return nil, err
 		}
 		var updatedAt *time.Time
@@ -318,6 +407,7 @@ func (o *OrderRepo) FindStaleProcessingOrders(ctx context.Context, updatedBefore
 		}
 		orders = append(orders, order)
 	}
+	span.SetAttributes(attribute.Int("db.result_count", len(orders)))
 	return orders, nil
 }
 
@@ -325,6 +415,11 @@ func (o *OrderRepo) FindStaleProcessingOrders(ctx context.Context, updatedBefore
 func (o *OrderRepo) FindStalePendingOrders(ctx context.Context, updatedBefore time.Time, limit int) ([]domain.Order, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "OrderRepo.FindStalePendingOrders",
+		trace.WithAttributes(attribute.Int("db.limit", limit)),
+	)
+	defer span.End()
+
 	t := &updatedBefore
 	args := postgresdb.FindStalePendingOrdersParams{
 		CreatedAt: pgtype.Timestamptz{
@@ -336,12 +431,16 @@ func (o *OrderRepo) FindStalePendingOrders(ctx context.Context, updatedBefore ti
 	}
 	pgOrders, err := o.queries.FindStalePendingOrders(ctx, args)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return nil, err
 	}
 	orders := make([]domain.Order, 0, len(pgOrders))
 	for _, pgOrder := range pgOrders {
 		status, err := domain.ToStatus(pgOrder.Status)
 		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			return nil, err
 		}
 		var updatedAt *time.Time
@@ -358,5 +457,6 @@ func (o *OrderRepo) FindStalePendingOrders(ctx context.Context, updatedBefore ti
 		}
 		orders = append(orders, order)
 	}
+	span.SetAttributes(attribute.Int("db.result_count", len(orders)))
 	return orders, nil
 }

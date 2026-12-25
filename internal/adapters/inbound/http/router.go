@@ -39,7 +39,7 @@ func (h *ServerHandler) Mount() http.Handler {
 		MaxAge:           300,
 	}))
 	r.Use(func(next http.Handler) http.Handler {
-		return otelhttp.NewHandler(next, "bazaargo-api")
+		return otelhttp.NewHandler(next, "vendora-api")
 	})
 	r.Use(httprate.LimitBy(100, time.Minute, func(r *http.Request) (string, error) {
 		return httprate.CanonicalizeIP(middleware.GetClientIP(r.Context())), nil

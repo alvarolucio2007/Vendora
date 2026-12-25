@@ -399,22 +399,28 @@ func TestPaymentService_Process(t *testing.T) {
 		require.ErrorContains(t, err, "nats down")
 	})
 
-	t.Run("should propagate exact context through all calls", func(t *testing.T) {
+	t.Run("should propagate context with span values through all calls", func(t *testing.T) {
 		svc, orderRepo, paymentRepo, gateway, publisher := setupPaymentServiceTest(t)
 		type ctxKey string
-		ctx := context.WithValue(context.Background(), ctxKey("trace_id"), "payment-trace-1")
+		traceKey := ctxKey("trace_id")
+		ctx := context.WithValue(context.Background(), traceKey, "payment-trace-1")
 
-		orderRepo.EXPECT().GetOrderByID(ctx, orderID).Return(domain.Order{
+		hasTrace := gomock.Cond(func(x any) bool {
+			c, ok := x.(context.Context)
+			return ok && c.Value(traceKey) == "payment-trace-1"
+		})
+
+		orderRepo.EXPECT().GetOrderByID(hasTrace, orderID).Return(domain.Order{
 			ID: orderID, Status: domain.StatusProcessing, TotalCents: totalCents,
 		}, nil)
-		paymentRepo.EXPECT().UpsertPending(ctx, gomock.Any()).DoAndReturn(
+		paymentRepo.EXPECT().UpsertPending(hasTrace, gomock.Any()).DoAndReturn(
 			func(_ context.Context, a domain.PaymentAttempt) (domain.PaymentAttempt, error) {
 				return a, nil
 			},
 		)
-		gateway.EXPECT().Charge(ctx, orderID, totalCents, gomock.Any()).Return("ch_ctx", nil)
-		paymentRepo.EXPECT().MarkSucceeded(ctx, gomock.Any(), "ch_ctx", gomock.Any()).Return(true, nil)
-		publisher.EXPECT().PublishPaymentSucceeded(ctx, gomock.Any()).Return(nil)
+		gateway.EXPECT().Charge(hasTrace, orderID, totalCents, gomock.Any()).Return("ch_ctx", nil)
+		paymentRepo.EXPECT().MarkSucceeded(hasTrace, gomock.Any(), "ch_ctx", gomock.Any()).Return(true, nil)
+		publisher.EXPECT().PublishPaymentSucceeded(hasTrace, gomock.Any()).Return(nil)
 
 		err := svc.Process(ctx, orderID)
 		require.NoError(t, err)

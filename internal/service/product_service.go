@@ -2,12 +2,16 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 	"uuid"
 
 	"github.com/alvarolucio2007/vendora/internal/domain"
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // ProductService orchestrates product-related use cases: creation, lookup,
@@ -64,7 +68,12 @@ type CreateProductPayload struct {
 // a duplicate key on the generated ID, which is statistically unreachable with
 // UUIDv7 but still propagates).
 func (p *ProductService) CreateProduct(ctx context.Context, payload CreateProductPayload) (uuid.UUID, error) {
+	ctx, span := tracer.Start(ctx, "ProductService.CreateProduct")
+	defer span.End()
+
 	productID := uuid.NewV7()
+	span.SetAttributes(attribute.String("product.id", productID.String()))
+
 	product := domain.Product{
 		ID:           productID,
 		Name:         payload.Name,
@@ -80,6 +89,10 @@ func (p *ProductService) CreateProduct(ctx context.Context, payload CreateProduc
 		return uuid.Nil(), err
 	}
 	if err := p.repo.Create(ctx, product); err != nil {
+		if !errors.Is(err, domain.ErrProductAlreadyExists) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
 		return uuid.Nil(), err
 	}
 	return productID, nil
@@ -92,8 +105,17 @@ func (p *ProductService) CreateProduct(ctx context.Context, payload CreateProduc
 //
 // Can return other errors from the repository layer.
 func (p *ProductService) ReadByID(ctx context.Context, productID uuid.UUID) (domain.Product, error) {
+	ctx, span := tracer.Start(ctx, "ProductService.ReadByID",
+		trace.WithAttributes(attribute.String("product.id", productID.String())),
+	)
+	defer span.End()
+
 	product, err := p.repo.ReadByID(ctx, productID)
 	if err != nil {
+		if !errors.Is(err, domain.ErrProductNotFound) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
 		return domain.Product{}, err
 	}
 	return product, nil
@@ -115,13 +137,21 @@ func (p *ProductService) ReadByID(ctx context.Context, productID uuid.UUID) (dom
 //
 // Can return other errors from the repository layer.
 func (p *ProductService) ListByName(ctx context.Context, name string) ([]domain.Product, error) {
+	ctx, span := tracer.Start(ctx, "ProductService.ListByName",
+		trace.WithAttributes(attribute.String("product.name_query", name)),
+	)
+	defer span.End()
+
 	if strings.TrimSpace(name) == "" {
 		return nil, domain.ErrInvalidInput
 	}
 	products, err := p.repo.ListByName(ctx, name)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return nil, err
 	}
+	span.SetAttributes(attribute.Int("result.count", len(products)))
 	return products, nil
 }
 
@@ -144,16 +174,29 @@ func (p *ProductService) ListByName(ctx context.Context, name string) ([]domain.
 //
 // Can return other errors from the repository layer.
 func (p *ProductService) ListAll(ctx context.Context, limit, offset int64) ([]domain.Product, error) {
+	ctx, span := tracer.Start(ctx, "ProductService.ListAll",
+		trace.WithAttributes(
+			attribute.Int64("pagination.limit", limit),
+			attribute.Int64("pagination.offset", offset),
+		),
+	)
+	defer span.End()
+
 	if limit <= 0 || offset < 0 {
 		return nil, domain.ErrInvalidInput
 	}
 	if limit > 100 {
 		limit = 100
 	}
+	span.SetAttributes(attribute.Int64("pagination.effective_limit", limit))
+
 	products, err := p.repo.ListAll(ctx, limit, offset)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return nil, err
 	}
+	span.SetAttributes(attribute.Int("result.count", len(products)))
 	return products, nil
 }
 
@@ -213,8 +256,20 @@ type UpdateProductPayload struct {
 //
 // Can return other errors from the repository layer.
 func (p *ProductService) Update(ctx context.Context, payload UpdateProductPayload) (domain.Product, error) {
+	ctx, span := tracer.Start(ctx, "ProductService.Update",
+		trace.WithAttributes(
+			attribute.String("product.id", payload.ID.String()),
+			attribute.Int64("product.version", payload.Version),
+		),
+	)
+	defer span.End()
+
 	product, err := p.repo.ReadByID(ctx, payload.ID)
 	if err != nil {
+		if !errors.Is(err, domain.ErrProductNotFound) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
 		return domain.Product{}, err
 	}
 	if payload.Name != nil {
@@ -242,6 +297,10 @@ func (p *ProductService) Update(ctx context.Context, payload UpdateProductPayloa
 	}
 	product.Version = payload.Version
 	if err := p.repo.Update(ctx, product); err != nil {
+		if !errors.Is(err, domain.ErrProductNotFound) && !errors.Is(err, domain.ErrProductVersionConflict) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
 		return domain.Product{}, err
 	}
 	product.Version++
@@ -255,7 +314,16 @@ func (p *ProductService) Update(ctx context.Context, payload UpdateProductPayloa
 // Can return other errors from the repository layer (for example, a
 // referential constraint refusal).
 func (p *ProductService) Delete(ctx context.Context, productID uuid.UUID) error {
+	ctx, span := tracer.Start(ctx, "ProductService.Delete",
+		trace.WithAttributes(attribute.String("product.id", productID.String())),
+	)
+	defer span.End()
+
 	if err := p.repo.Delete(ctx, productID); err != nil {
+		if !errors.Is(err, domain.ErrProductNotFound) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
 		return err
 	}
 	return nil

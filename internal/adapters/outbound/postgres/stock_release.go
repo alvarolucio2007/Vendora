@@ -10,6 +10,9 @@ import (
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 var _ ports.StockReleaseRepository = (*StockReleaseRepo)(nil)
@@ -40,6 +43,14 @@ func NewStockReleaseRepo(pool *pgxpool.Pool) *StockReleaseRepo {
 func (s *StockReleaseRepo) InsertIfAbsent(ctx context.Context, orderID uuid.UUID, productID uuid.UUID, createdAt time.Time) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, platform.PostgresQueryTimeout)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "StockReleaseRepo.InsertIfAbsent",
+		trace.WithAttributes(
+			attribute.String("order.id", orderID.String()),
+			attribute.String("product.id", productID.String()),
+		),
+	)
+	defer span.End()
+
 	params := postgresdb.InsertStockReleaseParams{
 		OrderID:   orderID,
 		ProductID: productID,
@@ -51,7 +62,11 @@ func (s *StockReleaseRepo) InsertIfAbsent(ctx context.Context, orderID uuid.UUID
 	}
 	res, err := s.queries.InsertStockRelease(ctx, params)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return false, err
 	}
-	return res > 0, nil
+	inserted := res > 0
+	span.SetAttributes(attribute.Bool("db.inserted", inserted))
+	return inserted, nil
 }

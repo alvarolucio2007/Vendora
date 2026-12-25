@@ -12,6 +12,9 @@ import (
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
 	"github.com/alvarolucio2007/vendora/internal/service"
 	"github.com/nats-io/nats.go/jetstream"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // StockCompensatorHandler consumes NATS JetStream failure events, triggers
@@ -49,31 +52,45 @@ func NewStockCompensatorHandler(svc *service.StockCompensatorService, dlq ports.
 //     published to the DLQ and terminated with Term once delivery count
 //     reaches 5.
 func (h *StockCompensatorHandler) Handle(msg jetstream.Msg) {
-	ctx, cancel := context.WithTimeout(h.baseCtx, 20*time.Second)
+	ctx := extractTraceContext(h.baseCtx, msg.Headers())
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	ctx, span := tracer.Start(ctx, "StockCompensatorHandler.Handle")
+	defer span.End()
 
 	meta, _ := msg.Metadata()
 	delivery := uint64(0)
 	if meta != nil {
 		delivery = meta.NumDelivered
 	}
+	span.SetAttributes(
+		attribute.String("messaging.subject", msg.Subject()),
+		attribute.Int64("messaging.delivery_count", int64(delivery)),
+	)
 
 	var wire nats.OrderFailed
 	if err := json.Unmarshal(msg.Data(), &wire); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		h.publishDLQ(ctx, msg, "invalid payload: "+err.Error(), delivery)
 		_ = msg.Term()
 		return
 	}
+	span.SetAttributes(attribute.String("order.id", wire.OrderID.String()))
 
 	err := h.svc.Compensate(ctx, wire.OrderID, wire.Reason)
 	switch {
 	case err == nil:
 		_ = msg.Ack()
 	case errors.Is(err, domain.ErrOrderNotFound) || errors.Is(err, domain.ErrInvalidQuantity) || errors.Is(err, domain.ErrInvalidStatus):
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		h.publishDLQ(ctx, msg, err.Error(), delivery)
 		_ = msg.Term()
 	case errors.Is(err, domain.ErrOrderAlreadyProcessing):
 		if delivery >= 5 {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			h.publishDLQ(ctx, msg, "max deliveries exceeded: "+err.Error(), delivery)
 			_ = msg.Term()
 			return
@@ -82,6 +99,8 @@ func (h *StockCompensatorHandler) Handle(msg jetstream.Msg) {
 	default:
 		log.Printf("stock-compensator: order_id=%s err=%v", wire.OrderID, err)
 		if delivery >= 5 {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			h.publishDLQ(ctx, msg, "max deliveries exceeded: "+err.Error(), delivery)
 			_ = msg.Term()
 			return
@@ -94,6 +113,14 @@ func (h *StockCompensatorHandler) Handle(msg jetstream.Msg) {
 // consumer and publishes it via [StockCompensatorHandler.dlq], logging errors
 // without blocking message termination.
 func (h *StockCompensatorHandler) publishDLQ(ctx context.Context, msg jetstream.Msg, reason string, delivery uint64) {
+	ctx, span := tracer.Start(ctx, "StockCompensatorHandler.publishDLQ",
+		trace.WithAttributes(
+			attribute.String("messaging.subject", msg.Subject()),
+			attribute.Int64("messaging.delivery_count", int64(delivery)),
+		),
+	)
+	defer span.End()
+
 	env := domain.DLQMessage{
 		OriginalSubject: msg.Subject(),
 		Consumer:        "stock-comp-worker",
@@ -104,6 +131,8 @@ func (h *StockCompensatorHandler) publishDLQ(ctx context.Context, msg jetstream.
 		Headers:         flattenHeaders(msg),
 	}
 	if err := h.dlq.PublishDLQ(ctx, msg.Subject(), env); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		log.Printf("stock-comp-worker: dlq publish failed: %v", err)
 	}
 }

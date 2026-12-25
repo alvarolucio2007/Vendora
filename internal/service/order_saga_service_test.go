@@ -362,18 +362,24 @@ func TestOrderSagaService_PaymentSucceeded(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	t.Run("should propagate the exact context", func(t *testing.T) {
+	t.Run("should propagate the context with span values", func(t *testing.T) {
 		svc, orderRepo, publisher := setupOrderSagaServiceTest(t)
 		type ctxKey string
-		ctx := context.WithValue(context.Background(), ctxKey("trace"), "saga-trace")
+		traceKey := ctxKey("trace")
+		ctx := context.WithValue(context.Background(), traceKey, "saga-trace")
 
-		orderRepo.EXPECT().GetOrderByID(ctx, orderID).Return(domain.Order{
+		hasTrace := gomock.Cond(func(x any) bool {
+			c, ok := x.(context.Context)
+			return ok && c.Value(traceKey) == "saga-trace"
+		})
+
+		orderRepo.EXPECT().GetOrderByID(hasTrace, orderID).Return(domain.Order{
 			ID: orderID, Status: domain.StatusProcessing,
 		}, nil)
 		orderRepo.EXPECT().TransitionOrderStatus(
-			ctx, orderID, domain.StatusProcessing, domain.StatusPaid, gomock.Any(),
+			hasTrace, orderID, domain.StatusProcessing, domain.StatusPaid, gomock.Any(),
 		).Return(true, nil)
-		publisher.EXPECT().PublishOrderPaid(ctx, gomock.Any()).Return(nil)
+		publisher.EXPECT().PublishOrderPaid(hasTrace, gomock.Any()).Return(nil)
 
 		err := svc.PaymentSucceeded(ctx, orderID)
 		require.NoError(t, err)
@@ -702,18 +708,24 @@ func TestOrderSagaService_PaymentFailed(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	t.Run("should propagate the exact context", func(t *testing.T) {
+	t.Run("should propagate the context with span values", func(t *testing.T) {
 		svc, orderRepo, publisher := setupOrderSagaServiceTest(t)
 		type ctxKey string
-		ctx := context.WithValue(context.Background(), ctxKey("trace"), "saga-fail-trace")
+		traceKey := ctxKey("trace")
+		ctx := context.WithValue(context.Background(), traceKey, "saga-fail-trace")
 
-		orderRepo.EXPECT().GetOrderByID(ctx, orderID).Return(domain.Order{
+		hasTrace := gomock.Cond(func(x any) bool {
+			c, ok := x.(context.Context)
+			return ok && c.Value(traceKey) == "saga-fail-trace"
+		})
+
+		orderRepo.EXPECT().GetOrderByID(hasTrace, orderID).Return(domain.Order{
 			ID: orderID, Status: domain.StatusProcessing,
 		}, nil)
 		orderRepo.EXPECT().TransitionOrderStatus(
-			ctx, orderID, domain.StatusProcessing, domain.StatusFailed, gomock.Any(),
+			hasTrace, orderID, domain.StatusProcessing, domain.StatusFailed, gomock.Any(),
 		).Return(true, nil)
-		publisher.EXPECT().PublishOrderFailed(ctx, gomock.Any()).Return(nil)
+		publisher.EXPECT().PublishOrderFailed(hasTrace, gomock.Any()).Return(nil)
 
 		err := svc.PaymentFailed(ctx, orderID, reason)
 		require.NoError(t, err)
