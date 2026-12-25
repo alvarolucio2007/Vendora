@@ -97,6 +97,8 @@ func TestReaperService_Sweep(t *testing.T) {
 		publisher.EXPECT().PublishOrderPaid(gomock.Any(), gomock.Any()).Times(0)
 		publisher.EXPECT().PublishOrderFailed(gomock.Any(), gomock.Any()).Times(0)
 		publisher.EXPECT().PublishOrderCreated(gomock.Any(), gomock.Any()).Times(0)
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), 10).
+			Return([]domain.Order{}, nil)
 
 		err := svc.Sweep(t.Context())
 		require.NoError(t, err)
@@ -114,6 +116,14 @@ func TestReaperService_Sweep(t *testing.T) {
 				require.False(t, cutoff.After(after.Add(time.Second)), "cutoff too far in future")
 				return []domain.Order{}, nil
 			})
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), 10).
+			DoAndReturn(func(_ context.Context, cutoff time.Time, _ int) ([]domain.Order, error) {
+				after := time.Now().UTC().Add(-30 * time.Minute)
+				require.Equal(t, time.UTC, cutoff.Location())
+				require.False(t, cutoff.Before(before.Add(-time.Second)), "cutoff too far in past")
+				require.False(t, cutoff.After(after.Add(time.Second)), "cutoff too far in future")
+				return []domain.Order{}, nil
+			})
 
 		require.NoError(t, svc.Sweep(t.Context()))
 	})
@@ -122,6 +132,8 @@ func TestReaperService_Sweep(t *testing.T) {
 		svc, orderRepo, _, _ := setupReaperTest(t, time.Hour, 42)
 
 		orderRepo.EXPECT().FindStaleProcessingOrders(gomock.Any(), gomock.Any(), 42).
+			Return([]domain.Order{}, nil)
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), 42).
 			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
@@ -143,6 +155,8 @@ func TestReaperService_Sweep(t *testing.T) {
 		orderRepo.EXPECT().TransitionOrderStatus(gomock.Any(), o3,
 			domain.StatusProcessing, domain.StatusPaid, gomock.Any()).Return(true, nil)
 		publisher.EXPECT().PublishOrderPaid(gomock.Any(), gomock.Any()).Return(nil).Times(3)
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), 10).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
 	})
@@ -162,6 +176,8 @@ func TestReaperService_Sweep(t *testing.T) {
 		orderRepo.EXPECT().TransitionOrderStatus(gomock.Any(), o2,
 			domain.StatusProcessing, domain.StatusPaid, gomock.Any()).Return(true, nil)
 		publisher.EXPECT().PublishOrderPaid(gomock.Any(), gomock.Any()).Return(nil)
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), 10).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()), "Sweep must return nil even when one reconcile fails")
 		require.Contains(t, buf.String(), "boom")
@@ -180,10 +196,62 @@ func TestReaperService_Sweep(t *testing.T) {
 			Return([]domain.Order{staleOrder(o1), staleOrder(o2)}, nil)
 		paymentRepo.EXPECT().GetByOrderID(gomock.Any(), o1).Return(domain.PaymentAttempt{}, errors.New("err1"))
 		paymentRepo.EXPECT().GetByOrderID(gomock.Any(), o2).Return(domain.PaymentAttempt{}, errors.New("err2"))
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), 10).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
 		require.Contains(t, buf.String(), "err1")
 		require.Contains(t, buf.String(), "err2")
+	})
+}
+
+func TestReaperService_Sweep_StalePending(t *testing.T) {
+	t.Run("should return error from FindStalePendingOrders", func(t *testing.T) {
+		svc, orderRepo, _, _ := setupReaperTest(t, time.Hour, 10)
+
+		orderRepo.EXPECT().FindStaleProcessingOrders(gomock.Any(), gomock.Any(), 10).
+			Return([]domain.Order{}, nil)
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), 10).
+			Return(nil, errors.New("db down on pending"))
+
+		err := svc.Sweep(t.Context())
+		require.ErrorContains(t, err, "db down on pending")
+	})
+
+	t.Run("should republish OrderCreated for each stale pending order", func(t *testing.T) {
+		svc, orderRepo, _, publisher := setupReaperTest(t, time.Hour, 10)
+		p1, p2 := uuid.New(), uuid.New()
+
+		orderRepo.EXPECT().FindStaleProcessingOrders(gomock.Any(), gomock.Any(), 10).
+			Return([]domain.Order{}, nil)
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), 10).
+			Return([]domain.Order{staleOrder(p1), staleOrder(p2)}, nil)
+		publisher.EXPECT().PublishOrderCreated(gomock.Any(), domain.OrderCreated{OrderID: p1}).Return(nil)
+		publisher.EXPECT().PublishOrderCreated(gomock.Any(), domain.OrderCreated{OrderID: p2}).Return(nil)
+
+		require.NoError(t, svc.Sweep(t.Context()))
+	})
+
+	t.Run("should continue batch and log when PublishOrderCreated fails", func(t *testing.T) {
+		var buf bytes.Buffer
+		log.SetOutput(&buf)
+		defer log.SetOutput(os.Stderr)
+
+		svc, orderRepo, _, publisher := setupReaperTest(t, time.Hour, 10)
+		p1, p2 := uuid.New(), uuid.New()
+
+		orderRepo.EXPECT().FindStaleProcessingOrders(gomock.Any(), gomock.Any(), 10).
+			Return([]domain.Order{}, nil)
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), 10).
+			Return([]domain.Order{staleOrder(p1), staleOrder(p2)}, nil)
+		publisher.EXPECT().PublishOrderCreated(gomock.Any(), domain.OrderCreated{OrderID: p1}).
+			Return(errors.New("nats down"))
+		publisher.EXPECT().PublishOrderCreated(gomock.Any(), domain.OrderCreated{OrderID: p2}).
+			Return(nil)
+
+		require.NoError(t, svc.Sweep(t.Context()))
+		require.Contains(t, buf.String(), "nats down")
+		require.Contains(t, buf.String(), p1.String())
 	})
 }
 
@@ -203,6 +271,8 @@ func TestReaperService_Reconcile_AttemptNotFound(t *testing.T) {
 				require.Equal(t, orderID, evt.OrderID)
 				return nil
 			})
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
 	})
@@ -218,6 +288,8 @@ func TestReaperService_Reconcile_AttemptNotFound(t *testing.T) {
 		orderRepo.EXPECT().TransitionOrderStatus(gomock.Any(), orderID,
 			domain.StatusProcessing, domain.StatusPending, gomock.Any()).Return(false, nil)
 		publisher.EXPECT().PublishOrderCreated(gomock.Any(), gomock.Any()).Times(0)
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
 	})
@@ -238,6 +310,8 @@ func TestReaperService_Reconcile_AttemptNotFound(t *testing.T) {
 			domain.StatusProcessing, domain.StatusPending, gomock.Any()).
 			Return(false, errors.New("db deadlock"))
 		publisher.EXPECT().PublishOrderCreated(gomock.Any(), gomock.Any()).Times(0)
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
 		require.Contains(t, buf.String(), "db deadlock")
@@ -259,6 +333,8 @@ func TestReaperService_Reconcile_AttemptNotFound(t *testing.T) {
 			domain.StatusProcessing, domain.StatusPending, gomock.Any()).Return(true, nil)
 		publisher.EXPECT().PublishOrderCreated(gomock.Any(), gomock.Any()).
 			Return(errors.New("nats down"))
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
 		require.Contains(t, buf.String(), "nats down")
@@ -281,6 +357,8 @@ func TestReaperService_Reconcile_AttemptSucceeded(t *testing.T) {
 				require.Equal(t, orderID, evt.OrderID)
 				return nil
 			})
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
 	})
@@ -296,6 +374,8 @@ func TestReaperService_Reconcile_AttemptSucceeded(t *testing.T) {
 		orderRepo.EXPECT().TransitionOrderStatus(gomock.Any(), orderID,
 			domain.StatusProcessing, domain.StatusPaid, gomock.Any()).Return(false, nil)
 		publisher.EXPECT().PublishOrderPaid(gomock.Any(), gomock.Any()).Times(0)
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
 	})
@@ -316,6 +396,8 @@ func TestReaperService_Reconcile_AttemptSucceeded(t *testing.T) {
 			domain.StatusProcessing, domain.StatusPaid, gomock.Any()).Return(true, nil)
 		publisher.EXPECT().PublishOrderPaid(gomock.Any(), gomock.Any()).
 			Return(errors.New("nats down"))
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
 		require.Contains(t, buf.String(), "nats down")
@@ -342,6 +424,8 @@ func TestReaperService_Reconcile_AttemptFailed(t *testing.T) {
 				require.Equal(t, reason, evt.Reason)
 				return nil
 			})
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
 	})
@@ -361,6 +445,8 @@ func TestReaperService_Reconcile_AttemptFailed(t *testing.T) {
 				require.Equal(t, "", evt.Reason)
 				return nil
 			})
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
 	})
@@ -376,6 +462,8 @@ func TestReaperService_Reconcile_AttemptFailed(t *testing.T) {
 		orderRepo.EXPECT().TransitionOrderStatus(gomock.Any(), orderID,
 			domain.StatusProcessing, domain.StatusFailed, gomock.Any()).Return(false, nil)
 		publisher.EXPECT().PublishOrderFailed(gomock.Any(), gomock.Any()).Times(0)
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
 	})
@@ -396,6 +484,8 @@ func TestReaperService_Reconcile_AttemptFailed(t *testing.T) {
 			domain.StatusProcessing, domain.StatusFailed, gomock.Any()).Return(true, nil)
 		publisher.EXPECT().PublishOrderFailed(gomock.Any(), gomock.Any()).
 			Return(errors.New("nats down"))
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
 		require.Contains(t, buf.String(), "nats down")
@@ -418,6 +508,8 @@ func TestReaperService_Reconcile_AttemptPending(t *testing.T) {
 				require.Equal(t, orderID, evt.OrderID)
 				return nil
 			})
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
 
@@ -435,6 +527,8 @@ func TestReaperService_Reconcile_AttemptPending(t *testing.T) {
 		orderRepo.EXPECT().TransitionOrderStatus(gomock.Any(), orderID,
 			domain.StatusProcessing, domain.StatusPending, gomock.Any()).Return(false, nil)
 		publisher.EXPECT().PublishOrderCreated(gomock.Any(), gomock.Any()).Times(0)
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
 	})
@@ -464,12 +558,13 @@ func TestReaperService_Reconcile_UnknownAttemptStatus(t *testing.T) {
 		publisher.EXPECT().PublishOrderCreated(gomock.Any(), gomock.Any()).Times(0)
 		publisher.EXPECT().PublishOrderPaid(gomock.Any(), gomock.Any()).Times(0)
 		publisher.EXPECT().PublishOrderFailed(gomock.Any(), gomock.Any()).Times(0)
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
 
 		require.Contains(t, buf.String(), "invalid",
 			"unknown attempt status must be logged at minimum; reaper silently returns nil otherwise. Fix: add default: log.Printf(\"reaper: unknown attempt status %q order=%s\", attempt.Status, orderID); return nil (or return an error so Sweep logs it)")
-
 	})
 }
 
@@ -486,6 +581,8 @@ func TestReaperService_Reconcile_GetByOrderIDError(t *testing.T) {
 			Return([]domain.Order{staleOrder(orderID)}, nil)
 		paymentRepo.EXPECT().GetByOrderID(gomock.Any(), orderID).
 			Return(domain.PaymentAttempt{}, errors.New("mongo timeout"))
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
 		require.Contains(t, buf.String(), "mongo timeout")
@@ -504,6 +601,8 @@ func TestReaperService_Sweep_EdgeCases(t *testing.T) {
 				require.False(t, cutoff.After(after.Add(time.Second)), "cutoff too far in future")
 				return []domain.Order{}, nil
 			})
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), 10).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
 	})
@@ -512,6 +611,8 @@ func TestReaperService_Sweep_EdgeCases(t *testing.T) {
 		svc, orderRepo, _, _ := setupReaperTest(t, time.Hour, 0)
 
 		orderRepo.EXPECT().FindStaleProcessingOrders(gomock.Any(), gomock.Any(), 0).
+			Return([]domain.Order{}, nil)
+		orderRepo.EXPECT().FindStalePendingOrders(gomock.Any(), gomock.Any(), 0).
 			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(t.Context()))
@@ -542,6 +643,8 @@ func TestReaperService_Sweep_EdgeCases(t *testing.T) {
 		orderRepo.EXPECT().TransitionOrderStatus(ctx, orderID,
 			domain.StatusProcessing, domain.StatusPaid, gomock.Any()).Return(true, nil)
 		publisher.EXPECT().PublishOrderPaid(ctx, gomock.Any()).Return(nil)
+		orderRepo.EXPECT().FindStalePendingOrders(ctx, gomock.Any(), 10).
+			Return([]domain.Order{}, nil)
 
 		require.NoError(t, svc.Sweep(ctx))
 	})
