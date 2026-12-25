@@ -10,11 +10,18 @@ import (
 
 	"github.com/alvarolucio2007/vendora/internal/domain"
 	ports "github.com/alvarolucio2007/vendora/internal/ports/outbound"
+	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 )
 
 var _ ports.EventPublisher = (*Publisher)(nil)
 var _ ports.DLQPublisher = (*Publisher)(nil)
+var tracer = otel.Tracer("vendora/internal/outbound/nats")
 
 // Publisher is the outbound NATS JetStream adapter implementing
 // [ports.EventPublisher].
@@ -43,18 +50,38 @@ type OrderCreated struct {
 // Returns a wrapped marshaling error if JSON encoding fails, or any error
 // returned by [jetstream.JetStream.Publish].
 func (p *Publisher) PublishOrderCreated(ctx context.Context, evt domain.OrderCreated) error {
+	ctx, span := tracer.Start(ctx, "Publisher.PublishOrderCreated",
+		trace.WithAttributes(
+			attribute.String("messaging.system", "nats"),
+			attribute.String("messaging.destination.name", "order.created"),
+			attribute.String("order.id", evt.OrderID.String()),
+		),
+	)
+	defer span.End()
+
 	order := OrderCreated(evt)
 	data, err := json.Marshal(order)
 	if err != nil {
-		return fmt.Errorf("nats: marshal order created: %w", err)
-	}
-	ack, err := p.js.Publish(ctx,
-		"order.created",
-		data,
-		jetstream.WithMsgID("order-created-"+order.OrderID.String()))
-	if err != nil {
+		err = fmt.Errorf("nats: marshal order created: %w", err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return err
 	}
+	ack, err := p.publishWithTrace(ctx,
+		"order.created",
+		"order-created-"+order.OrderID.String(),
+		data,
+	)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return err
+	}
+	span.SetAttributes(
+		attribute.String("messaging.nats.stream", ack.Stream),
+		attribute.Int64("messaging.nats.sequence", int64(ack.Sequence)),
+		attribute.Bool("messaging.nats.duplicate", ack.Duplicate),
+	)
 	log.Printf("nats: published order.created stream=%s seq=%d dup=%v", ack.Stream, ack.Sequence, ack.Duplicate)
 	return nil
 }
@@ -75,18 +102,38 @@ type PaymentFailed struct {
 // Returns a wrapped marshaling error if JSON encoding fails, or any error
 // returned by [jetstream.JetStream.Publish].
 func (p *Publisher) PublishPaymentFailed(ctx context.Context, evt domain.PaymentFailed) error {
+	ctx, span := tracer.Start(ctx, "Publisher.PublishPaymentFailed",
+		trace.WithAttributes(
+			attribute.String("messaging.system", "nats"),
+			attribute.String("messaging.destination.name", "payment.failed"),
+			attribute.String("order.id", evt.OrderID.String()),
+		),
+	)
+	defer span.End()
+
 	failPay := PaymentFailed(evt)
 	data, err := json.Marshal(failPay)
 	if err != nil {
-		return fmt.Errorf("nats: marshal payment failed: %w", err)
-	}
-	_, err = p.js.Publish(ctx,
-		"payment.failed",
-		data,
-		jetstream.WithMsgID("payment-failed-"+failPay.OrderID.String()))
-	if err != nil {
+		err = fmt.Errorf("nats: marshal payment failed: %w", err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return err
 	}
+	ack, err := p.publishWithTrace(ctx,
+		"payment.failed",
+		"payment-failed-"+failPay.OrderID.String(),
+		data,
+	)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return err
+	}
+	span.SetAttributes(
+		attribute.String("messaging.nats.stream", ack.Stream),
+		attribute.Int64("messaging.nats.sequence", int64(ack.Sequence)),
+		attribute.Bool("messaging.nats.duplicate", ack.Duplicate),
+	)
 	return nil
 }
 
@@ -106,18 +153,39 @@ type PaymentSucceeded struct {
 // Returns a wrapped marshaling error if JSON encoding fails, or any error
 // returned by [jetstream.JetStream.Publish].
 func (p *Publisher) PublishPaymentSucceeded(ctx context.Context, evt domain.PaymentSucceeded) error {
+	ctx, span := tracer.Start(ctx, "Publisher.PublishPaymentSucceeded",
+		trace.WithAttributes(
+			attribute.String("messaging.system", "nats"),
+			attribute.String("messaging.destination.name", "payment.succeeded"),
+			attribute.String("order.id", evt.OrderID.String()),
+			attribute.String("payment.charge_id", evt.ChargeID),
+		),
+	)
+	defer span.End()
+
 	successPay := PaymentSucceeded(evt)
 	data, err := json.Marshal(successPay)
 	if err != nil {
-		return fmt.Errorf("nats: marshal payment succeeded: %w", err)
-	}
-	_, err = p.js.Publish(ctx,
-		"payment.succeeded",
-		data,
-		jetstream.WithMsgID("payment-succeeded-"+successPay.OrderID.String()))
-	if err != nil {
+		err = fmt.Errorf("nats: marshal payment succeeded: %w", err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return err
 	}
+	ack, err := p.publishWithTrace(ctx,
+		"payment.succeeded",
+		"payment-succeeded-"+successPay.OrderID.String(),
+		data,
+	)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return err
+	}
+	span.SetAttributes(
+		attribute.String("messaging.nats.stream", ack.Stream),
+		attribute.Int64("messaging.nats.sequence", int64(ack.Sequence)),
+		attribute.Bool("messaging.nats.duplicate", ack.Duplicate),
+	)
 	return nil
 }
 
@@ -137,18 +205,38 @@ type OrderFailed struct {
 // Returns a wrapped marshaling error if JSON encoding fails, or any error
 // returned by [jetstream.JetStream.Publish].
 func (p *Publisher) PublishOrderFailed(ctx context.Context, evt domain.OrderFailed) error {
+	ctx, span := tracer.Start(ctx, "Publisher.PublishOrderFailed",
+		trace.WithAttributes(
+			attribute.String("messaging.system", "nats"),
+			attribute.String("messaging.destination.name", "order.failed"),
+			attribute.String("order.id", evt.OrderID.String()),
+		),
+	)
+	defer span.End()
+
 	orderFail := OrderFailed(evt)
 	data, err := json.Marshal(orderFail)
 	if err != nil {
-		return fmt.Errorf("nats: marshal order failed: %w", err)
-	}
-	_, err = p.js.Publish(ctx,
-		"order.failed",
-		data,
-		jetstream.WithMsgID("order-failed-"+orderFail.OrderID.String()))
-	if err != nil {
+		err = fmt.Errorf("nats: marshal order failed: %w", err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return err
 	}
+	ack, err := p.publishWithTrace(ctx,
+		"order.failed",
+		"order-failed-"+orderFail.OrderID.String(),
+		data,
+	)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return err
+	}
+	span.SetAttributes(
+		attribute.String("messaging.nats.stream", ack.Stream),
+		attribute.Int64("messaging.nats.sequence", int64(ack.Sequence)),
+		attribute.Bool("messaging.nats.duplicate", ack.Duplicate),
+	)
 	return nil
 }
 
@@ -167,18 +255,38 @@ type OrderPaid struct {
 // Returns a wrapped marshaling error if JSON encoding fails, or any error
 // returned by [jetstream.JetStream.Publish].
 func (p *Publisher) PublishOrderPaid(ctx context.Context, evt domain.OrderPaid) error {
+	ctx, span := tracer.Start(ctx, "Publisher.PublishOrderPaid",
+		trace.WithAttributes(
+			attribute.String("messaging.system", "nats"),
+			attribute.String("messaging.destination.name", "order.paid"),
+			attribute.String("order.id", evt.OrderID.String()),
+		),
+	)
+	defer span.End()
+
 	orderPaid := OrderPaid(evt)
 	data, err := json.Marshal(orderPaid)
 	if err != nil {
-		return fmt.Errorf("nats: marshal order paid: %w", err)
-	}
-	_, err = p.js.Publish(ctx,
-		"order.paid",
-		data,
-		jetstream.WithMsgID("order-paid-"+orderPaid.OrderID.String()))
-	if err != nil {
+		err = fmt.Errorf("nats: marshal order paid: %w", err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return err
 	}
+	ack, err := p.publishWithTrace(ctx,
+		"order.paid",
+		"order-paid-"+orderPaid.OrderID.String(),
+		data,
+	)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return err
+	}
+	span.SetAttributes(
+		attribute.String("messaging.nats.stream", ack.Stream),
+		attribute.Int64("messaging.nats.sequence", int64(ack.Sequence)),
+		attribute.Bool("messaging.nats.duplicate", ack.Duplicate),
+	)
 	return nil
 }
 
@@ -203,15 +311,60 @@ type DLQMessage struct {
 // Returns a wrapped marshaling error if JSON encoding fails, or any error
 // returned by [jetstream.JetStream.Publish].
 func (p *Publisher) PublishDLQ(ctx context.Context, subject string, env domain.DLQMessage) error {
+	dlqSubject := "dlq." + subject
+	ctx, span := tracer.Start(ctx, "Publisher.PublishDLQ",
+		trace.WithAttributes(
+			attribute.String("messaging.system", "nats"),
+			attribute.String("messaging.destination.name", dlqSubject),
+			attribute.String("messaging.dlq.original_subject", subject),
+			attribute.String("messaging.consumer", env.Consumer),
+			attribute.Int64("messaging.delivery_count", int64(env.DeliveryCount)),
+		),
+	)
+	defer span.End()
+
 	message := DLQMessage(env)
 	data, err := json.Marshal(message)
 	if err != nil {
-		return fmt.Errorf("nats: marshal publish dlq: %w", err)
+		err = fmt.Errorf("nats: marshal publish dlq: %w", err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return err
 	}
-	_, err = p.js.Publish(ctx,
-		"dlq."+subject,
+	ack, err := p.publishWithTrace(ctx,
+		dlqSubject,
+		"dlq-"+env.Consumer,
 		data,
-		jetstream.WithMsgID("dlq-"+env.Consumer),
 	)
-	return err
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return err
+	}
+	span.SetAttributes(
+		attribute.String("messaging.nats.stream", ack.Stream),
+		attribute.Int64("messaging.nats.sequence", int64(ack.Sequence)),
+		attribute.Bool("messaging.nats.duplicate", ack.Duplicate),
+	)
+	return nil
+}
+
+func injectTraceContext(ctx context.Context, headers nats.Header) {
+	if headers == nil {
+		return
+	}
+	carrier := propagation.MapCarrier{}
+	otel.GetTextMapPropagator().Inject(ctx, carrier)
+	for k, v := range carrier {
+		headers.Set(k, v)
+	}
+}
+
+func (p *Publisher) publishWithTrace(ctx context.Context, subject, msgID string, data []byte) (*jetstream.PubAck, error) {
+	msg := nats.NewMsg(subject)
+	msg.Data = data
+	msg.Header = make(nats.Header)
+	injectTraceContext(ctx, msg.Header)
+
+	return p.js.PublishMsg(ctx, msg, jetstream.WithMsgID(msgID))
 }
