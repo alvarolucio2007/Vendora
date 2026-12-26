@@ -6,8 +6,8 @@
       <div class="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between">
         <h1 class="font-bold text-lg">Vendora</h1>
         <nav class="flex gap-4 text-sm">
-          <RouterLink to="/" class="hover:text-indigo-600">Catálogo</RouterLink>
-          <RouterLink to="/login" class="hover:text-indigo-600">Entrar</RouterLink>
+          <RouterLink to="/" class="hover:text-indigo-600">Catalogue</RouterLink>
+          <RouterLink to="/login" class="hover:text-indigo-600">Login</RouterLink>
         </nav>
       </div>
     </header>
