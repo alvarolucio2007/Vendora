@@ -23,16 +23,16 @@ onMounted(loadProducts)
 
 <template>
   <main class="max-w-5xl mx-auto px-4 py-8">
-    <h2 class="text-2xl font-semibold mb-6">Catálogo</h2>
+    <h2 class="text-2xl font-semibold mb-6">Catalogue</h2>
     <DataTable :value="products" :loading="loading" stripedRows>
-      <Column field="name" header="Produto" />
-      <Column header="Preço">
-        <template #body="{ data }"> R$ {{ (data.price_in_cents / 100).toFixed(2) }} </template>
+      <Column field="name" header="Product" />
+      <Column header="Price">
+        <template #body="{ data }"> $ {{ (data.price_in_cents / 100).toFixed(2) }} </template>
       </Column>
-      <Column field="stock" header="Estoque" />
+      <Column field="stock" header="Stock" />
       <Column header="">
         <template #body="{ data }">
-          <Button label="Adicionar" size="small" :disabled="data.stock <= 0" />
+          <Button label="Add" size="small" :disabled="data.stock <= 0" />
         </template>
       </Column>
     </DataTable>
