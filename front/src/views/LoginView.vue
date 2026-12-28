@@ -74,9 +74,10 @@ async function handleLogin() {
 
         <button
           type="submit"
-          class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 px-4 rounded-lg mt-2 transition-colors duration-200"
+          :disabled="isSubmitting"
+          class="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold py-2.5 px-4 rounded-lg mt-2 transition-colors duration-200"
         >
-          Sign In
+          {{ isSubmitting ? 'Signing in...' : 'Sign In' }}
         </button>
       </form>
 
