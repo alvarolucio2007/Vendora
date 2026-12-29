@@ -24,6 +24,13 @@ import { RouterLink, RouterView } from 'vue-router'
             Users
           </RouterLink>
           <RouterLink
+            to="/orders"
+            class="hover:text-indigo-600"
+            active-class="text-indigo-600 font-medium"
+          >
+            Orders
+          </RouterLink>
+          <RouterLink
             to="/login"
             class="hover:text-indigo-600"
             active-class="text-indigo-600 font-medium"
