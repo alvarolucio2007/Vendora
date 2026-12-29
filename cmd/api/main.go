@@ -14,7 +14,7 @@ import (
 func main() {
 	log.Println("Starting app")
 
-	if err := app.LoadEnv(".env"); err != nil {
+	if err := app.LoadEnvOptional(".env"); err != nil {
 		log.Fatalf("%s", err.Error())
 	}
 	symmetricKey := []byte(os.Getenv("PASETO_KEY"))
