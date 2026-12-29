@@ -533,8 +533,6 @@ paths:
         get:
             tags:
                 - Products
-            security:
-                - BearerAuth: []
             operationId: ListProducts
             parameters:
                 - name: limit
@@ -561,12 +559,6 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
-                "401":
-                    description: "Unauthorized"
-                    content:
-                        application/json:
-                            schema:
-                                $ref: "#/components/schemas/ErrorResponse"
                 "500":
                     description: "Internal Server Error"
                     content:
@@ -578,8 +570,6 @@ paths:
         get:
             tags:
                 - Products
-            security:
-                - BearerAuth: []
             operationId: ListProductsByName
             parameters:
                 - name: name
