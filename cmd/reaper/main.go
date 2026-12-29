@@ -19,7 +19,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := app.LoadEnv(".env"); err != nil {
+	if err := app.LoadEnvOptional(".env"); err != nil {
 		log.Fatalf("%s", err.Error())
 	}
 

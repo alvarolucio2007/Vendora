@@ -22,11 +22,10 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := app.LoadEnv(".env"); err != nil {
+	if err := app.LoadEnvOptional(".env"); err != nil {
 		log.Fatalf("%s", err.Error())
 	}
 
-	// --- Telemetria (mesmo pacote da API, nome de serviço diferente) ---
 	otelAddr := os.Getenv("OTEL_ENDPOINT")
 	if otelAddr == "" {
 		otelAddr = "localhost:4317"
@@ -41,7 +40,6 @@ func main() {
 		}
 	}()
 
-	// --- Postgres ---
 	pgURL := os.Getenv("DATABASE_URL")
 	if pgURL == "" {
 		log.Fatal("DATABASE_URL is required")
@@ -53,7 +51,6 @@ func main() {
 	}
 	defer pool.Close()
 
-	// --- NATS ---
 	natsURL := os.Getenv("NATS_URL")
 	if natsURL == "" {
 		natsURL = "nats://localhost:4222"
@@ -69,7 +66,6 @@ func main() {
 		}
 	}()
 
-	// --- Payment worker ---
 	orderRepo := postgres.NewOrderRepo(pool)
 	paymentRepo := postgres.NewPaymentRepo(pool)
 	gateway := payment.NewFakeGateway()
@@ -100,7 +96,6 @@ func main() {
 	}
 	defer paymentCC.Stop()
 
-	// --- Order saga ---
 	sagaSvc := service.NewOrderSagaService(orderRepo, publisher)
 	sagaHandler := inNats.NewOrderSagaHandler(sagaSvc, publisher, ctx)
 

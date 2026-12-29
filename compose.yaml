@@ -6,7 +6,7 @@ services:
         environment:
             POSTGRES_DB: vendora
             POSTGRES_USER: admin
-            POSTGRES_PASSWORD: root
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-root}
         volumes:
             - db-data:/var/lib/postgresql
         ports:
@@ -30,7 +30,7 @@ services:
         entrypoint: ["/bin/sh", "-c"]
         command:
             - |
-                /migrate -path=/migrations -database "$DATABASE_URL" up
+                /migrate -path=/migrations -database "$DATABASE_DOCKER_URL" up
         depends_on:
             pg-db:
                 condition: service_healthy
@@ -45,7 +45,7 @@ services:
             - "27017:27017"
         environment:
             MONGO_INITDB_ROOT_USERNAME: admin
-            MONGO_INITDB_ROOT_PASSWORD: pass
+            MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-pass}
             MONGO_INITDB_DATABASE: vendora
         volumes:
             - mongo-data:/data/db:z
@@ -75,6 +75,8 @@ services:
             - "8222:8222"
         volumes:
             - nats-data:/data
+        networks:
+            - vendora-network
         healthcheck:
             test:
                 [
@@ -85,6 +87,7 @@ services:
             timeout: 3s
             retries: 5
         restart: unless-stopped
+
     jaeger:
         image: jaegertracing/jaeger:2.23.0
         container_name: vendora-tracing
@@ -92,8 +95,95 @@ services:
             - "16686:16686" # UI
             - "4317:4317" # OTLP gRPC
             - "4318:4318" # OTLP HTTP
+        networks:
+            - vendora-network
         restart: unless-stopped
 
+    api:
+        build:
+            context: .
+            dockerfile: cmd/api/Dockerfile
+        container_name: vendora-api
+        restart: unless-stopped
+        env_file:
+            - .env
+        environment:
+            SERVER_ADDR: 0.0.0.0:8000
+            DATABASE_URL: postgresql://admin:${POSTGRES_PASSWORD:-root}@pg-db:5432/vendora?sslmode=disable
+            MONGO_URL: mongodb://admin:${MONGO_INITDB_ROOT_PASSWORD:-pass}@mongo:27017/vendora?authSource=admin
+            MONGO_DB_NAME: vendora
+            MONGO_COLL_NAME: products
+            NATS_URL: nats://nats:4222
+            OTEL_ENDPOINT: jaeger:4317
+        ports:
+            - "8000:8000"
+        depends_on:
+            pg-db:
+                condition: service_healthy
+            mongo:
+                condition: service_healthy
+            nats:
+                condition: service_healthy
+            migrate:
+                condition: service_completed_successfully
+        networks:
+            - vendora-network
+
+    reaper:
+        build:
+            context: .
+            dockerfile: cmd/reaper/Dockerfile
+        container_name: vendora-reaper
+        restart: unless-stopped
+        env_file:
+            - .env
+        environment:
+            DATABASE_URL: postgresql://admin:${POSTGRES_PASSWORD:-root}@pg-db:5432/vendora?sslmode=disable
+            NATS_URL: nats://nats:4222
+            OTEL_ENDPOINT: jaeger:4317
+        depends_on:
+            pg-db:
+                condition: service_healthy
+            nats:
+                condition: service_healthy
+            migrate:
+                condition: service_completed_successfully
+        networks:
+            - vendora-network
+
+    worker:
+        build:
+            context: .
+            dockerfile: cmd/worker/Dockerfile
+        container_name: vendora-worker
+        restart: unless-stopped
+        env_file:
+            - .env
+        environment:
+            DATABASE_URL: postgresql://admin:${POSTGRES_PASSWORD:-root}@pg-db:5432/vendora?sslmode=disable
+            NATS_URL: nats://nats:4222
+            OTEL_ENDPOINT: jaeger:4317
+        depends_on:
+            pg-db:
+                condition: service_healthy
+            nats:
+                condition: service_healthy
+            migrate:
+                condition: service_completed_successfully
+        networks:
+            - vendora-network
+    front:
+        build:
+            context: .
+            dockerfile: front/Dockerfile
+        container_name: vendora-front
+        restart: unless-stopped
+        ports:
+            - "80:80"
+        depends_on:
+            - api
+        networks:
+            - vendora-network
 volumes:
     db-data:
     mongo-data:

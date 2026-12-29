@@ -1,0 +1,53 @@
+# VCS & editors
+.git
+.gitignore
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Build outputs
+/bin/
+/dist/
+**/dist/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.out
+
+# Go
+/vendor/
+.go/
+go.work.sum
+*_test.go
+
+# Node / Vue
+**/node_modules/
+npm-debug.log*
+yarn-error.log*
+pnpm-lock.yaml
+.pnpm-store/
+
+# Env, logs & local DBs
+.env
+.env.*
+!.env.example
+*.log
+*.sqlite
+*.db
+
+# Docs & OS files
+README.md
+LICENSE
+docs/
+*.md
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+tmp/
+tmp/**
