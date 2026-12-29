@@ -2,6 +2,9 @@ package app
 
 import (
 	"crypto/rand"
+	"errors"
+	"fmt"
+	"os"
 
 	api "github.com/alvarolucio2007/vendora/internal/adapters/inbound/http"
 	"github.com/alvarolucio2007/vendora/internal/adapters/outbound/argon2"
@@ -53,4 +56,16 @@ func GenerateSymmetricKey() ([]byte, error) {
 	key := make([]byte, 32)
 	_, err := rand.Read(key)
 	return key, err
+}
+func LoadEnvOptional(path string) error {
+	if _, err := os.Stat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("stat %s: %w", path, err)
+	}
+	if err := LoadEnv(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("load %s: %w", path, err)
+	}
+	return nil
 }
