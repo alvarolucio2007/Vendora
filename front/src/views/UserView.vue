@@ -33,7 +33,6 @@ const successMessage = ref('')
 const hasSearched = ref(false)
 const isSubmitting = ref(false)
 
-// Estado do formulário de edição
 const editingUserId = ref<string | null>(null)
 const isUpdating = ref(false)
 const editForm = reactive({
@@ -131,7 +130,6 @@ async function handleUpdateUser() {
   try {
     const token = getAuthToken()
 
-    // Substitua pelo endpoint/assinatura gerado no seu @/client (ex: patchUser / putUser)
     const res = await editUser({
       path: { id: editingUserId.value ?? '' },
       body: {
