@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { setAuthToken } from '@/auth/token'
 import { login } from '@/client'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -26,7 +27,16 @@ async function handleLogin() {
       errorMessage.value = err.error ?? err.message ?? err.detail ?? 'Failure while logging in.'
       return
     }
+    const payload = res.data as
+      { token?: string; access_token?: string; expires_in?: number } | undefined
+    const token = payload?.token ?? payload?.access_token
 
+    if (!token) {
+      errorMessage.value = 'Login succeeded, but no token was returned.'
+      return
+    }
+
+    setAuthToken(token, payload?.expires_in ?? 3600)
     await router.push('/')
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : 'Failure while logging in'
