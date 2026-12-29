@@ -32,7 +32,7 @@ onMounted(loadProducts)
       <Column field="stock" header="Stock" />
       <Column header="">
         <template #body="{ data }">
-          <Button label="Add" size="small" :disabled="data.stock <= 0" />
+          <Button label="Add to cart" size="small" :disabled="data.stock <= 0" />
         </template>
       </Column>
     </DataTable>
