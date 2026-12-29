@@ -36,7 +36,7 @@ async function handleRegister() {
       body: {
         name: name.value,
         email: email.value,
-        cpf: cpf.value.replace(/\D/g, ''), // envie só dígitos se a API esperar isso
+        cpf: cpf.value.replace(/\D/g, ''),
         password: password.value,
       },
     })
